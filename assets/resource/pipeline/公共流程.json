@@ -3,17 +3,17 @@
         "$__mpe_code": {
             "prefix": "",
             "coordinateMode": "absolute-v1",
-            "lastSyncTime": 1791414513588,
+            "lastSyncTime": 1793849524101,
             "isModifiedExternally": false,
             "isDeleted": false,
             "filePath": "D:\\Projects\\Go\\MaNikki4\\assets\\resource\\pipeline\\公共流程.json",
             "savedViewport": {
-                "x": -5677,
-                "y": 267,
-                "zoom": 0.91
+                "x": -3997,
+                "y": 234,
+                "zoom": 0.62
             },
             "filename": "公共流程",
-            "version": "v2.0.7"
+            "version": "v2.1.0"
         }
     },
     "主菜单_中继节点": {
@@ -22,6 +22,7 @@
             "[JumpBack]主菜单_返回",
             "[JumpBack]主菜单_点击取消",
             "[JumpBack]主菜单_断网",
+            "[JumpBack]主菜单_领取红包",
             "主菜单_打开个人简介",
             "主菜单_确认个人简介"
         ],
@@ -66,7 +67,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 7365,
-                "y": 307
+                "y": 537
             }
         }
     },
@@ -162,7 +163,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 7359,
-                "y": 651
+                "y": 881
             }
         }
     },
@@ -170,7 +171,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 8102,
-                "y": 677
+                "y": 872
             }
         }
     },
@@ -228,6 +229,140 @@
             "position": {
                 "x": 0,
                 "y": 0
+            }
+        }
+    },
+    "主菜单_关闭红包页面": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    204,
+                    841,
+                    294,
+                    198
+                ],
+                "expected": [
+                    "感谢好友"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    288,
+                    58,
+                    131,
+                    50
+                ]
+            }
+        },
+        "repeat": 2,
+        "repeat_delay": 200,
+        "next": [
+            "主菜单_关闭红包页面",
+            "主菜单_领取红包结束"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 7705,
+                "y": 12
+            }
+        }
+    },
+    "主菜单_领取红包": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    6,
+                    620,
+                    155,
+                    420
+                ],
+                "template": [
+                    "红包.png"
+                ],
+                "threshold": [
+                    0.85
+                ]
+            }
+        },
+        "pre_wait_freezes": 200,
+        "action": {
+            "type": "Click"
+        },
+        "focus": {
+            "Node.Action.Starting": "领取红包"
+        },
+        "next": [
+            "主菜单_关闭红包页面",
+            "主菜单_红包领完了"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 7358,
+                "y": 132
+            }
+        }
+    },
+    "主菜单_领取红包结束": {
+        "$__mpe_code": {
+            "position": {
+                "x": 8235,
+                "y": 125
+            }
+        }
+    },
+    "主菜单_红包领完了": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": [
+                    "OK",
+                    "ok"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click"
+        },
+        "focus": {
+            "Node.Action.Succeeded": "红包已被领完"
+        },
+        "next": [
+            "主菜单_红包领完退出"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 7706,
+                "y": 382
+            }
+        }
+    },
+    "主菜单_红包领完退出": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": [
+                    "退出"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click"
+        },
+        "focus": {
+            "Node.Action.Succeeded": ""
+        },
+        "next": [
+            "主菜单_领取红包结束"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 7977,
+                "y": 281
             }
         }
     }

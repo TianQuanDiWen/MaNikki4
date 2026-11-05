@@ -3,14 +3,14 @@
         "$__mpe_code": {
             "prefix": "",
             "coordinateMode": "absolute-v1",
-            "lastSyncTime": 1792912874642,
+            "lastSyncTime": 1793847823151,
             "isModifiedExternally": false,
             "isDeleted": false,
             "filePath": "D:\\Projects\\Go\\MaNikki4\\assets\\resource\\pipeline\\竞技场.json",
             "savedViewport": {
-                "x": -8235,
-                "y": -1181,
-                "zoom": 1.03
+                "x": -2963,
+                "y": -96,
+                "zoom": 0.62
             },
             "filename": "竞技场",
             "version": "v2.1.0"
@@ -49,6 +49,7 @@
                 "竞技场_推荐搭配完成",
                 "竞技场_推荐搭配确认",
                 "竞技场_搭配退出",
+                "竞技场_流沙转换",
                 "竞技场_赛季第一次进入"
             ],
             "width": 1490,
@@ -102,6 +103,9 @@
             "type": "Click"
         },
         "post_wait_freezes": 200,
+        "focus": {
+            "Node.Action.Succeeded": "竞技场前往搭配"
+        },
         "next": [
             "竞技场_推荐搭配"
         ],
@@ -409,6 +413,30 @@
             }
         }
     },
+    "竞技场_换一批结束": {
+        "max_hit": 100,
+        "$__mpe_code": {
+            "position": {
+                "x": 8563,
+                "y": 1848
+            }
+        }
+    },
+    "竞技场_换一批超限": {
+        "max_hit": 100,
+        "focus": {
+            "Node.Action.Succeeded": "竞技场更换对手次数超过限制（100次）可能流程异常结束竞技场挑战"
+        },
+        "next": [
+            "竞技场_结束"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 8556,
+                "y": 1587
+            }
+        }
+    },
     "竞技场_排位未开放结束": {
         "focus": {
             "Node.Action.Succeeded": "当前排位不开放"
@@ -592,7 +620,8 @@
             "Node.Recognition.Succeeded": ""
         },
         "next": [
-            "竞技场_记录自身战力"
+            "[JumpBack]竞技场_流沙转换",
+            "竞技场_确认已在竞技场"
         ],
         "$__mpe_code": {
             "position": {
@@ -663,6 +692,35 @@
             "position": {
                 "x": 8173,
                 "y": -96
+            }
+        }
+    },
+    "竞技场_流沙转换": {
+        "recognition": {
+            "type": "Custom",
+            "param": {
+                "custom_recognition": "MatchRowButton",
+                "custom_recognition_param": {
+                    "button": "确定",
+                    "keyword": "新赛季开始",
+                    "y_tolerance": 150
+                },
+                "roi": [
+                    40,
+                    250,
+                    640,
+                    700
+                ]
+            }
+        },
+        "action": {
+            "type": "Click"
+        },
+        "post_wait_freezes": 1200,
+        "$__mpe_code": {
+            "position": {
+                "x": 6912,
+                "y": -369
             }
         }
     },
@@ -748,6 +806,31 @@
             "position": {
                 "x": 4579,
                 "y": 477
+            }
+        }
+    },
+    "竞技场_确认已在竞技场": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    26,
+                    1160,
+                    268,
+                    101
+                ],
+                "expected": [
+                    "比拼记录"
+                ]
+            }
+        },
+        "next": [
+            "竞技场_记录自身战力"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 6388,
+                "y": 499
             }
         }
     },
@@ -911,6 +994,9 @@
             "type": "Click"
         },
         "post_wait_freezes": 200,
+        "focus": {
+            "Node.Action.Succeeded": "新赛季第一次进入弹窗"
+        },
         "$__mpe_code": {
             "position": {
                 "x": 5738,
@@ -959,36 +1045,12 @@
             "[JumpBack]竞技场_赛季第一次进入",
             "[JumpBack]竞技场_结算界面",
             "竞技场_结算中",
-            "竞技场_记录自身战力"
+            "竞技场_确认已在竞技场"
         ],
         "$__mpe_code": {
             "position": {
                 "x": 5233,
                 "y": 474
-            }
-        }
-    },
-    "竞技场_换一批结束": {
-        "max_hit": 100,
-        "$__mpe_code": {
-            "position": {
-                "x": 8563,
-                "y": 1848
-            }
-        }
-    },
-    "竞技场_换一批超限": {
-        "max_hit": 100,
-        "focus": {
-            "Node.Action.Succeeded": "竞技场更换对手次数超过限制（100次）可能流程异常结束竞技场挑战"
-        },
-        "next": [
-            "竞技场_结束"
-        ],
-        "$__mpe_code": {
-            "position": {
-                "x": 8556,
-                "y": 1587
             }
         }
     }

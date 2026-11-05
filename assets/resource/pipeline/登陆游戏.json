@@ -3,63 +3,24 @@
         "$__mpe_code": {
             "prefix": "",
             "coordinateMode": "absolute-v1",
-            "lastSyncTime": 1791668734954,
+            "lastSyncTime": 1793849671534,
             "isModifiedExternally": false,
             "isDeleted": false,
             "filePath": "D:\\Projects\\Go\\MaNikki4\\assets\\resource\\pipeline\\登陆游戏.json",
             "savedViewport": {
-                "x": -3521,
-                "y": 850,
-                "zoom": 0.79
+                "x": -5634,
+                "y": 4,
+                "zoom": 1.16
             },
             "filename": "登陆游戏",
             "version": "v2.1.0"
         }
     },
-    "登陆_跳过PV": {
-        "recognition": {
-            "type": "OCR",
-            "param": {
-                "roi": [
-                    602,
-                    8,
-                    107,
-                    158
-                ],
-                "expected": [
-                    "跳过"
-                ]
-            }
-        },
-        "action": {
-            "type": "Click",
-            "param": {
-                "target": [
-                    288,
-                    58,
-                    131,
-                    50
-                ]
-            }
-        },
-        "repeat": 2,
-        "repeat_delay": 200,
-        "focus": {
-            "Node.Action.Succeeded": "识别到pv 点击跳过"
-        },
-        "$__mpe_code": {
-            "position": {
-                "x": 5409,
-                "y": -895
-            }
-        }
-    },
     "登陆_中继": {
         "next": [
             "[JumpBack]登陆_跳过PV",
-            "[JumpBack]登陆_领取红包",
             "[JumpBack]登陆_关闭公告",
-            "登陆_打开个人简介",
+            "登陆_已到主界面",
             "[JumpBack]登陆_更新按钮",
             "[JumpBack]登陆_返回",
             "[JumpBack]登陆_点击空白"
@@ -104,46 +65,7 @@
             }
         }
     },
-    "登陆_关闭红包页面": {
-        "recognition": {
-            "type": "OCR",
-            "param": {
-                "roi": [
-                    204,
-                    841,
-                    294,
-                    198
-                ],
-                "expected": [
-                    "感谢好友"
-                ]
-            }
-        },
-        "action": {
-            "type": "Click",
-            "param": {
-                "target": [
-                    288,
-                    58,
-                    131,
-                    50
-                ]
-            }
-        },
-        "repeat": 2,
-        "repeat_delay": 200,
-        "next": [
-            "登陆_关闭红包页面",
-            "登陆_领取红包结束"
-        ],
-        "$__mpe_code": {
-            "position": {
-                "x": 5733,
-                "y": -526
-            }
-        }
-    },
-    "登陆_打开个人简介": {
+    "登陆_已到主界面": {
         "recognition": {
             "type": "OCR",
             "param": {
@@ -159,19 +81,8 @@
             }
         },
         "pre_wait_freezes": 200,
-        "action": {
-            "type": "Click",
-            "param": {
-                "target": [
-                    20,
-                    22,
-                    86,
-                    63
-                ]
-            }
-        },
         "next": [
-            "登陆_确认个人简介"
+            "登陆_结束"
         ],
         "$__mpe_code": {
             "position": {
@@ -228,50 +139,44 @@
             }
         }
     },
-    "登陆_确认个人简介": {
+    "登陆_结束": {
+        "next": [
+            "公共：返回主菜单"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 5772,
+                "y": 177
+            }
+        }
+    },
+    "登陆_跳过PV": {
         "recognition": {
             "type": "OCR",
             "param": {
                 "roi": [
-                    23,
-                    560,
-                    646,
-                    705
+                    602,
+                    8,
+                    107,
+                    158
                 ],
                 "expected": [
-                    "设置",
-                    "收集度",
-                    "所属联盟",
-                    "主界面"
+                    "跳过"
                 ]
             }
         },
         "action": {
-            "type": "Click",
-            "param": {
-                "target": [
-                    20,
-                    22,
-                    86,
-                    63
-                ]
-            }
+            "type": "Click"
         },
-        "next": [
-            "登陆_结束"
-        ],
+        "repeat": 2,
+        "repeat_delay": 200,
+        "focus": {
+            "Node.Action.Succeeded": "识别到pv 点击跳过"
+        },
         "$__mpe_code": {
             "position": {
-                "x": 5717,
-                "y": 137
-            }
-        }
-    },
-    "登陆_结束": {
-        "$__mpe_code": {
-            "position": {
-                "x": 6075,
-                "y": 179
+                "x": 5412,
+                "y": -468
             }
         }
     },
@@ -301,38 +206,6 @@
             }
         }
     },
-    "登陆_领取红包": {
-        "recognition": {
-            "type": "TemplateMatch",
-            "param": {
-                "roi": [
-                    6,
-                    620,
-                    155,
-                    420
-                ],
-                "template": [
-                    "红包.png"
-                ],
-                "threshold": [
-                    0.85
-                ]
-            }
-        },
-        "pre_wait_freezes": 200,
-        "action": {
-            "type": "Click"
-        },
-        "next": [
-            "登陆_关闭红包页面"
-        ],
-        "$__mpe_code": {
-            "position": {
-                "x": 5416,
-                "y": -521
-            }
-        }
-    },
     "登陆游戏": {
         "timeout": 50000,
         "next": [
@@ -345,11 +218,11 @@
             }
         }
     },
-    "登陆_领取红包结束": {
+    "$__mpe_external_公共：返回主菜单_登陆游戏": {
         "$__mpe_code": {
             "position": {
-                "x": 6025,
-                "y": -444
+                "x": 6073,
+                "y": 216
             }
         }
     }

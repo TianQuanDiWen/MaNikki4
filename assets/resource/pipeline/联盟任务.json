@@ -3,14 +3,14 @@
         "$__mpe_code": {
             "prefix": "",
             "coordinateMode": "absolute-v1",
-            "lastSyncTime": 1792367662745,
+            "lastSyncTime": 1793850181407,
             "isModifiedExternally": false,
             "isDeleted": false,
             "filePath": "D:\\Projects\\Go\\MaNikki4\\assets\\resource\\pipeline\\联盟任务.json",
             "savedViewport": {
-                "x": -6106,
-                "y": 82,
-                "zoom": 1.02
+                "x": -5287,
+                "y": -332,
+                "zoom": 1.5
             },
             "filename": "联盟任务",
             "version": "v2.1.0"
@@ -41,8 +41,8 @@
                 "机密任务",
                 "机密任务_执行五次",
                 "机密任务_返回",
-                "联盟_确认在机密任务",
-                "联盟_未检测到机密任务"
+                "联盟_未检测到机密任务",
+                "联盟_确认在机密任务"
             ],
             "width": 1084,
             "height": 701
@@ -254,6 +254,7 @@
         }
     },
     "联盟_开始": {
+        "anchor": "任务入口",
         "next": [
             "联盟_确认在主菜单",
             "[JumpBack]联盟_自愈"
@@ -356,6 +357,7 @@
         "action": {
             "type": "Click"
         },
+        "focus": "",
         "next": [
             "[JumpBack]联盟_免费捐献",
             "联盟_退出捐献"
@@ -428,6 +430,20 @@
             }
         }
     },
+    "联盟_未检测到机密任务": {
+        "focus": {
+            "Node.Action.Succeeded": "未检测到联盟机密任务"
+        },
+        "next": [
+            "机密任务_返回"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 6735,
+                "y": 334
+            }
+        }
+    },
     "联盟_点击联盟": {
         "recognition": {
             "type": "OCR",
@@ -455,14 +471,20 @@
             }
         },
         "post_wait_freezes": 500,
+        "timeout": 10000,
+        "focus": {
+            "Node.PipelineNode.Failed": "联盟点击失败尝试重新点击"
+        },
         "next": [
-            "联盟_捐献",
-            "联盟_点击联盟"
+            "联盟_捐献"
+        ],
+        "on_error": [
+            "[Anchor]任务入口"
         ],
         "$__mpe_code": {
             "position": {
-                "x": 4572,
-                "y": 323
+                "x": 4564,
+                "y": 285
             }
         }
     },
@@ -753,17 +775,11 @@
             }
         }
     },
-    "联盟_未检测到机密任务": {
-        "focus": {
-            "Node.Action.Succeeded": "未检测到联盟机密任务"
-        },
-        "next": [
-            "机密任务_返回"
-        ],
+    "$__mpe_anchor_任务入口_联盟任务": {
         "$__mpe_code": {
             "position": {
-                "x": 6735,
-                "y": 334
+                "x": 4901,
+                "y": 614
             }
         }
     }
