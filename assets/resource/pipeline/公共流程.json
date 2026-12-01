@@ -17,21 +17,23 @@
         }
     },
     "主菜单_中继节点": {
-        "post_wait_freezes": 100,
         "next": [
-            "[JumpBack]主菜单_返回",
+            "[JumpBack]主菜单_关闭红包页面",
+            "[JumpBack]主菜单_关闭奖励弹窗",
             "[JumpBack]主菜单_点击取消",
-            "[JumpBack]主菜单_断网",
             "[JumpBack]主菜单_领取红包",
-            "主菜单_打开个人简介",
-            "主菜单_确认个人简介"
+            "[JumpBack]主菜单_返回",
+            "[JumpBack]主菜单_断网",
+            "主菜单_确认个人简介",
+            "[JumpBack]主菜单_打开个人简介"
         ],
         "$__mpe_code": {
             "position": {
                 "x": 6964,
                 "y": 295
             }
-        }
+        },
+        "anchor": "主菜单_重新检查"
     },
     "主菜单_打开个人简介": {
         "recognition": {
@@ -44,7 +46,7 @@
                     110
                 ],
                 "expected": [
-                    "开始"
+                    "^开始(旅程)?$"
                 ]
             }
         },
@@ -52,24 +54,21 @@
             "type": "Click",
             "param": {
                 "target": [
-                    20,
-                    22,
-                    86,
-                    63
+                    48,
+                    30,
+                    32,
+                    32
                 ]
             }
         },
-        "post_wait_freezes": 600,
-        "next": [
-            "主菜单_确认个人简介",
-            "主菜单_打开个人简介"
-        ],
         "$__mpe_code": {
             "position": {
-                "x": 7365,
-                "y": 537
+                "x": 7355,
+                "y": 850
             }
-        }
+        },
+        "post_delay": 1000,
+        "max_hit": 8
     },
     "主菜单_断网": {
         "recognition": {
@@ -77,8 +76,8 @@
             "param": {
                 "custom_recognition": "MatchRowButton",
                 "custom_recognition_param": {
-                    "button": "重试",
-                    "keyword": "网络已断开|",
+                    "button": "^重试$",
+                    "keyword": "网络已断开",
                     "y_tolerance": 400
                 },
                 "roi": [
@@ -98,10 +97,11 @@
         },
         "$__mpe_code": {
             "position": {
-                "x": 7356,
-                "y": -177
+                "x": 7355,
+                "y": -1150
             }
-        }
+        },
+        "max_hit": 6
     },
     "主菜单_点击取消": {
         "recognition": {
@@ -114,7 +114,7 @@
                     417
                 ],
                 "expected": [
-                    "取消"
+                    "^取消$"
                 ]
             }
         },
@@ -124,7 +124,47 @@
         "$__mpe_code": {
             "position": {
                 "x": 7355,
-                "y": -427
+                "y": -330
+            }
+        },
+        "post_wait_freezes": 300,
+        "max_hit": 12
+    },
+    "主菜单_关闭奖励弹窗": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    150,
+                    245,
+                    420,
+                    210
+                ],
+                "expected": [
+                    "^恭喜获得[·…！!。 ]*$"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    288,
+                    58,
+                    131,
+                    50
+                ]
+            }
+        },
+        "post_wait_freezes": 500,
+        "max_hit": 12,
+        "focus": {
+            "Node.Action.Succeeded": "关闭奖励弹窗"
+        },
+        "$__mpe_code": {
+            "position": {
+                "x": 7355,
+                "y": -710
             }
         }
     },
@@ -133,16 +173,87 @@
             "type": "OCR",
             "param": {
                 "roi": [
-                    23,
-                    560,
-                    646,
-                    705
+                    15,
+                    1180,
+                    215,
+                    100
                 ],
                 "expected": [
-                    "设置",
-                    "收集度",
+                    "主界面",
+                    "设置"
+                ]
+            }
+        },
+        "next": [
+            "主菜单_确认简介已关闭",
+            "[JumpBack]主菜单_图片关闭简介",
+            "[JumpBack]主菜单_坐标关闭简介",
+            "[Anchor]主菜单_重新检查"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 7800,
+                "y": 1160
+            }
+        },
+        "max_hit": 12
+    },
+    "主菜单_图片关闭简介": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    580,
+                    35,
+                    140,
+                    115
+                ],
+                "template": [
+                    "个人简介-关闭.png"
+                ],
+                "green_mask": true,
+                "method": 5,
+                "threshold": [
+                    0.35
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target_offset": [
+                    20,
+                    20,
+                    -40,
+                    -40
+                ]
+            }
+        },
+        "post_delay": 500,
+        "max_hit": 12,
+        "focus": {
+            "Node.Action.Succeeded": "图片识别关闭个人简介"
+        },
+        "$__mpe_code": {
+            "position": {
+                "x": 8250,
+                "y": 1160
+            }
+        }
+    },
+    "主菜单_坐标关闭简介": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    30,
+                    855,
+                    660,
+                    180
+                ],
+                "expected": [
                     "所属联盟",
-                    "主界面"
+                    "收集度"
                 ]
             }
         },
@@ -150,28 +261,146 @@
             "type": "Click",
             "param": {
                 "target": [
-                    20,
-                    22,
-                    86,
-                    63
+                    632,
+                    73,
+                    28,
+                    26
+                ]
+            }
+        },
+        "post_delay": 500,
+        "max_hit": 12,
+        "focus": {
+            "Node.Action.Succeeded": "个人简介图片未命中，坐标兜底关闭"
+        },
+        "$__mpe_code": {
+            "position": {
+                "x": 8250,
+                "y": 1510
+            }
+        }
+    },
+    "主菜单_确认简介已关闭": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": [
+                    {
+                        "recognition": {
+                            "type": "OCR",
+                            "param": {
+                                "roi": [
+                                    15,
+                                    1180,
+                                    215,
+                                    100
+                                ],
+                                "expected": [
+                                    "^(主界面|设置)$"
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "recognition": {
+                            "type": "OCR",
+                            "param": {
+                                "roi": [
+                                    204,
+                                    841,
+                                    294,
+                                    198
+                                ],
+                                "expected": [
+                                    "^感谢好友$"
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "recognition": {
+                            "type": "OCR",
+                            "param": {
+                                "roi": [
+                                    150,
+                                    245,
+                                    420,
+                                    210
+                                ],
+                                "expected": [
+                                    "^恭喜获得[·…！!。 ]*$"
+                                ]
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "inverse": true,
+        "next": [
+            "主菜单_确认开始",
+            "[Anchor]主菜单_重新检查"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 8750,
+                "y": 1160
+            }
+        }
+    },
+    "主菜单_确认开始": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    302,
+                    1112,
+                    133,
+                    110
+                ],
+                "expected": [
+                    "^开始(旅程)?$"
                 ]
             }
         },
         "next": [
-            "主菜单_结束"
+            "主菜单_结束",
+            "[Anchor]主菜单_重新检查"
         ],
         "$__mpe_code": {
             "position": {
-                "x": 7359,
-                "y": 881
+                "x": 9250,
+                "y": 1160
+            }
+        }
+    },
+    "$__mpe_anchor_主菜单_重新检查_公共流程": {
+        "$__mpe_code": {
+            "position": {
+                "x": 9250,
+                "y": 1710
             }
         }
     },
     "主菜单_结束": {
         "$__mpe_code": {
             "position": {
-                "x": 8102,
-                "y": 872
+                "x": 9750,
+                "y": 1160
+            }
+        },
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    20,
+                    1085,
+                    172,
+                    187
+                ],
+                "expected": [
+                    "^设计中心"
+                ]
             }
         }
     },
@@ -183,7 +412,7 @@
                     0,
                     14,
                     128,
-                    131
+                    180
                 ],
                 "template": [
                     "闪暖-返回箭头.png"
@@ -193,16 +422,17 @@
         "action": {
             "type": "Click"
         },
-        "post_wait_freezes": 300,
         "focus": {
             "Node.Recognition.Succeeded": ""
         },
         "$__mpe_code": {
             "position": {
-                "x": 7352,
-                "y": -786
+                "x": 7355,
+                "y": 20
             }
-        }
+        },
+        "max_hit": 40,
+        "post_delay": 300
     },
     "公共：返回主菜单": {
         "next": [
@@ -243,7 +473,7 @@
                     198
                 ],
                 "expected": [
-                    "感谢好友"
+                    "^感谢好友$"
                 ]
             }
         },
@@ -258,18 +488,19 @@
                 ]
             }
         },
-        "repeat": 2,
-        "repeat_delay": 200,
         "next": [
             "主菜单_关闭红包页面",
             "主菜单_领取红包结束"
         ],
         "$__mpe_code": {
             "position": {
-                "x": 7705,
-                "y": 12
+                "x": 7800,
+                "y": 170
             }
-        }
+        },
+        "post_wait_freezes": 500,
+        "post_delay": 300,
+        "max_hit": 12
     },
     "主菜单_领取红包": {
         "recognition": {
@@ -298,30 +529,48 @@
         },
         "next": [
             "主菜单_关闭红包页面",
-            "主菜单_红包领完了"
+            "主菜单_红包领完了",
+            "主菜单_领取红包结束"
         ],
         "$__mpe_code": {
             "position": {
-                "x": 7358,
-                "y": 132
+                "x": 7355,
+                "y": 370
             }
-        }
+        },
+        "max_hit": 8,
+        "post_delay": 500,
+        "post_wait_freezes": 500
     },
     "主菜单_领取红包结束": {
         "$__mpe_code": {
             "position": {
-                "x": 8235,
-                "y": 125
+                "x": 8560,
+                "y": 200
             }
-        }
+        },
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    204,
+                    841,
+                    294,
+                    198
+                ],
+                "expected": [
+                    "^感谢好友$"
+                ]
+            }
+        },
+        "inverse": true
     },
     "主菜单_红包领完了": {
         "recognition": {
             "type": "OCR",
             "param": {
                 "expected": [
-                    "OK",
-                    "ok"
+                    "^(OK|ok|Ok)$"
                 ]
             }
         },
@@ -336,17 +585,19 @@
         ],
         "$__mpe_code": {
             "position": {
-                "x": 7706,
-                "y": 382
+                "x": 7800,
+                "y": 570
             }
-        }
+        },
+        "post_wait_freezes": 400,
+        "max_hit": 8
     },
     "主菜单_红包领完退出": {
         "recognition": {
             "type": "OCR",
             "param": {
                 "expected": [
-                    "退出"
+                    "^退出$"
                 ]
             }
         },
@@ -361,9 +612,11 @@
         ],
         "$__mpe_code": {
             "position": {
-                "x": 7977,
-                "y": 281
+                "x": 8180,
+                "y": 570
             }
-        }
+        },
+        "post_wait_freezes": 400,
+        "max_hit": 8
     }
 }
