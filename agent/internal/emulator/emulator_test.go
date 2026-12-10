@@ -1,10 +1,13 @@
 package emulator
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestStripJSONComments(t *testing.T) {
@@ -35,60 +38,6 @@ func TestStripJSONComments(t *testing.T) {
 	}
 	if data.Normal != 123 {
 		t.Errorf("expected Normal to be 123, got %d", data.Normal)
-	}
-}
-
-func TestParseOtherRunningInstances(t *testing.T) {
-	// 单实例 JSON（仅 0 号机在运行）
-	singleRunning := []byte(`{
-		"index": "0",
-		"is_process_started": true,
-		"pid": 1234
-	}`)
-	if parseOtherRunningInstances(singleRunning, 0) {
-		t.Errorf("expected false for single running instance when querying same index")
-	}
-	if !parseOtherRunningInstances(singleRunning, 1) {
-		t.Errorf("expected true when querying different index from running single instance")
-	}
-
-	// 数组形式多实例（0 号和 1 号，其中 1 号在运行）
-	multiRunning := []byte(`[
-		{"index": "0", "is_process_started": false, "pid": 0},
-		{"index": "1", "is_process_started": true, "pid": 5678}
-	]`)
-	if !parseOtherRunningInstances(multiRunning, 0) {
-		t.Errorf("expected true for index 0 when index 1 is running")
-	}
-	if parseOtherRunningInstances(multiRunning, 1) {
-		t.Errorf("expected false for index 1 when only index 1 is running")
-	}
-
-	// 数组形式多实例（所有实例均未运行）
-	noneRunning := []byte(`[
-		{"index": "0", "is_process_started": false, "pid": 0},
-		{"index": "1", "is_process_started": false, "pid": 0}
-	]`)
-	if parseOtherRunningInstances(noneRunning, 0) {
-		t.Errorf("expected false when no instances are running")
-	}
-
-	// 数值类型 index 兼容性测试（"index": 0 为 number 而非 string）
-	numericRunning := []byte(`[
-		{"index": 0, "is_process_started": false, "pid": 0},
-		{"index": 1, "is_process_started": true, "pid": 5678}
-	]`)
-	if !parseOtherRunningInstances(numericRunning, 0) {
-		t.Errorf("expected true for numeric index 0 when numeric index 1 is running")
-	}
-	if parseOtherRunningInstances(numericRunning, 1) {
-		t.Errorf("expected false for numeric index 1 when only numeric index 1 is running")
-	}
-
-	// 异常数据 Fail-Safe 保守测试（损坏 JSON 应默认返回 true 保护多开）
-	corrupted := []byte(`invalid json data`)
-	if !parseOtherRunningInstances(corrupted, 0) {
-		t.Errorf("expected true (Fail-Safe) when parsing corrupted JSON")
 	}
 }
 
@@ -139,5 +88,46 @@ func TestResolveMXUResource(t *testing.T) {
 
 	if res := resolveMXUResource(tempDir); res != "台服" {
 		t.Errorf("expected 台服 from mxu-MaNikki4.json, got %s", res)
+	}
+}
+
+func TestShutdownTarget(t *testing.T) {
+	infos, err := parseVMList([]byte(`{"0":{"index":"0","is_process_started":true},"2":{"index":"2","is_process_started":false,"adb_host_ip":"127.0.0.1","adb_port":16420}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if index, official, err := shutdownIndex(infos, nil, 16420); err != nil || index != 2 || !official {
+		t.Fatalf("official target: %d %v", index, err)
+	}
+	index := 2
+	if _, _, err := shutdownIndex(infos, &index, 16440); err == nil {
+		t.Fatal("conflicting official port accepted")
+	}
+	if _, _, err := shutdownIndex(infos, nil, 16440); err == nil {
+		t.Fatal("unknown target accepted")
+	}
+	stopped, err := parseVMList([]byte(`{"index":"2","is_process_started":false,"error_code":0}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i, official, err := shutdownIndex(stopped, &index, 16420); err != nil || i != 2 || official {
+		t.Fatalf("Controller fallback: %d %v", i, err)
+	}
+	if _, err := confirmStopped(2, map[int]uint32{2: 20}, stopped); err == nil {
+		t.Fatal("CLI false stop accepted")
+	}
+	if other, err := confirmStopped(2, map[int]uint32{0: 10}, infos); err != nil || !other {
+		t.Fatalf("peer not protected: %v %v", other, err)
+	}
+	if other, err := confirmStopped(2, nil, stopped); err != nil || other {
+		t.Fatalf("stopped target: %v %v", other, err)
+	}
+}
+
+func TestShutdownTimeout(t *testing.T) {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := waitStopped(ctx, "unused", 2); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout not reported: %v", err)
 	}
 }

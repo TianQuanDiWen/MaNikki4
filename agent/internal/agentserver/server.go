@@ -39,7 +39,7 @@ func Run(args []string) error {
 	}
 	defer maa.Release()
 
-	registry, err := BuildRegistry(paths.Root)
+	registry, err := BuildRegistry()
 	if err != nil {
 		return fmt.Errorf("build extension registry: %w", err)
 	}

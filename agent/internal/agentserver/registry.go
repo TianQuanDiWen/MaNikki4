@@ -64,7 +64,7 @@ func (r *Registry) RegisterAgentServer() error {
 }
 
 // BuildRegistry 是项目自定义能力的统一装配入口。
-func BuildRegistry(projectRoot string) (*Registry, error) {
+func BuildRegistry() (*Registry, error) {
 	registry := NewRegistry()
 
 	checker := arena.NewPowerChecker()
@@ -98,7 +98,16 @@ func BuildRegistry(projectRoot string) (*Registry, error) {
 				closeLauncher = *param.CloseLauncher
 			}
 		}
-		if err := emulator.ShutdownEmulator(projectRoot, closeLauncher); err != nil {
+		if ctx == nil {
+			fmt.Println("[Agent] 缺少当前任务 Controller，拒绝关机")
+			return false
+		}
+		info, err := ctx.GetTasker().GetController().GetInfo()
+		if err != nil {
+			fmt.Printf("[Agent] 获取当前 Controller 信息失败: %v\n", err)
+			return false
+		}
+		if err := emulator.ShutdownEmulator(info, closeLauncher); err != nil {
 			fmt.Printf("[Agent] 关闭模拟器失败: %v\n", err)
 			return false
 		}

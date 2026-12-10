@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -380,12 +382,10 @@ func ensureEmulatorRunning(mumuPath, adbExe, adbAddress string, vmIndex int) err
 	fmt.Println("[Emulator] 正在启动 MuMu 模拟器...")
 	cliExe := findMuMuCli(mumuPath)
 	if cliExe != "" {
-		cmd := exec.Command(cliExe, "control", "-v", fmt.Sprintf("%d", vmIndex), "launch")
-		cmd.Dir = filepath.Dir(cliExe)
+		cmd := muMuCommand(context.Background(), cliExe, "control", "-v", strconv.Itoa(vmIndex), "launch")
 		_ = cmd.Start()
 	} else {
-		cmd := exec.Command(mumuPath)
-		cmd.Dir = filepath.Dir(mumuPath)
+		cmd := muMuCommand(context.Background(), mumuPath)
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("启动进程失败: %w", err)
 		}
@@ -466,8 +466,7 @@ func isAppRunning(adbExe, adbAddress, pkg string) bool {
 // launchOrFocusApp 统一启动或将应用激活至前台（mumu-cli -> am start -> monkey 三级降级）
 func launchOrFocusApp(mumuPath, adbExe, adbAddress string, vmIndex int, pkg string, allowMonkey bool) {
 	if cliExe := findMuMuCli(mumuPath); cliExe != "" {
-		cmd := exec.Command(cliExe, "control", "-v", fmt.Sprintf("%d", vmIndex), "app", "launch", "--package", pkg)
-		cmd.Dir = filepath.Dir(cliExe)
+		cmd := muMuCommand(context.Background(), cliExe, "control", "-v", strconv.Itoa(vmIndex), "app", "launch", "--package", pkg)
 		if err := cmd.Run(); err == nil {
 			return
 		}
@@ -637,181 +636,282 @@ func savePathToConfig(projectRoot, mumuPath string) error {
 	return os.WriteFile(targetPath, newBytes, 0o644)
 }
 
-// ShutdownEmulator 安全优雅地关闭 MuMu 模拟器实例，防止残留唤醒且绝不误伤其他多开实例。
-// closeLauncherOpt 控制是否在模拟器实例安全退出后直接结束 MuMu 启动器主面板（默认开启 true）。
-func ShutdownEmulator(projectRoot string, closeLauncherOpt ...bool) error {
-	closeLauncher := true
-	if len(closeLauncherOpt) > 0 {
-		closeLauncher = closeLauncherOpt[0]
+// ShutdownEmulator 仅关闭当前 Controller 所属实例。
+func ShutdownEmulator(controllerInfo string, closeLauncher bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var c struct {
+		Type   string `json:"type"`
+		ADB    string `json:"adb_path"`
+		Serial string `json:"adb_serial"`
+		Config struct {
+			Extras struct {
+				MuMu struct {
+					Path  string `json:"path"`
+					Index *int   `json:"index"`
+				} `json:"mumu"`
+			} `json:"extras"`
+		} `json:"config"`
 	}
-
-	cfgADBAddress, cfgADBPath, cfgMuMuPath, _, vmIndex := loadConfig(projectRoot)
-	adbAddress := defaultADBAddress
-	if cfgADBAddress != "" {
-		adbAddress = cfgADBAddress
+	if err := json.Unmarshal([]byte(controllerInfo), &c); err != nil {
+		return err
 	}
-
-	mumuPath, _, err := resolveMuMuPath(cfgMuMuPath, false)
+	portText, local := strings.CutPrefix(c.Serial, "127.0.0.1:")
+	port, err := strconv.Atoi(portText)
+	if c.Type != "adb" || !filepath.IsAbs(c.ADB) || !fileExists(c.ADB) || !local || err != nil || port < 1 || port > 65535 {
+		return errors.New("当前 Controller 不是有效的本地 MuMu ADB 连接")
+	}
+	meta := c.Config.Extras.MuMu
+	cli := findMuMuCli(c.ADB)
+	if meta.Path != "" {
+		path := meta.Path
+		if !fileExists(path) {
+			path = searchKnownExeInDir(path)
+		}
+		declared := ""
+		if path != "" {
+			declared = findMuMuCli(path)
+		}
+		if declared == "" || (cli != "" && !strings.EqualFold(cli, declared)) {
+			return errors.New("Controller MuMu 安装路径冲突")
+		}
+		cli = declared
+	}
+	if cli == "" {
+		return errors.New("当前 Controller 无法定位 MuMu CLI")
+	}
+	infos, err := queryVMList(ctx, cli)
 	if err != nil {
-		return fmt.Errorf("定位 MuMu 模拟器失败: %w", err)
+		return err
 	}
-	if mumuPath == "" {
-		fmt.Println("[Emulator] 未检测到正在运行或已安装的模拟器，静默跳过关机")
-		return nil
+	index, official, err := shutdownIndex(infos, meta.Index, port)
+	if err != nil {
+		return err
 	}
-
-	cliExe := findMuMuCli(mumuPath)
-	adbExe := resolveADBPath("", mumuPath, cfgADBPath)
-
-	// 1. 获取目标实例初始状态与专属 PID (供定向关机与超时兜底，防止误伤多开)
-	var initialInfo mumuVMInfo
-	if cliExe != "" {
-		info, err := queryVMInfo(cliExe, vmIndex)
-		if err == nil {
-			initialInfo = info
-			if !initialInfo.IsProcessStarted {
-				fmt.Printf("[Emulator] 实例 %d 当前未在运行，无需关机\n", vmIndex)
-				if adbExe != "" {
-					_ = exec.Command(adbExe, "disconnect", adbAddress).Run()
-				}
-				return nil
+	vms, err := queryHeadless(ctx)
+	if err != nil {
+		return err
+	}
+	pid := vms[index]
+	if !official && pid != 0 {
+		owner, err := adbOwner(ctx, port)
+		if err != nil || (owner != 0 && owner != pid) {
+			return errors.New("Controller ADB 与目标实例冲突")
+		}
+	}
+	fmt.Printf("[Emulator] 关闭实例 %d (%s), Headless PID %d\n", index, c.Serial, pid)
+	other, err := confirmStopped(index, vms, infos)
+	if err != nil {
+		phase, end := context.WithTimeout(ctx, 12*time.Second)
+		_, cliErr := runMuMuCommand(phase, cli, "control", "-v", strconv.Itoa(index), "shutdown")
+		other, err = waitStopped(phase, cli, index)
+		end()
+		if err != nil && ctx.Err() == nil {
+			// 仅在实际监听者仍属于目标 Headless 时使用 ADB 软关机。
+			vms, queryErr := queryHeadless(ctx)
+			owner, ownerErr := adbOwner(ctx, port)
+			var adbErr error
+			if queryErr == nil && ownerErr == nil && owner != 0 && owner == vms[index] {
+				fmt.Printf("[Emulator] 尝试 ADB 软关机 %s\n", c.Serial)
+				_, adbErr = runMuMuCommand(ctx, c.ADB, "-s", c.Serial, "shell", "reboot", "-p")
+			}
+			other, err = waitStopped(ctx, cli, index)
+			if err != nil {
+				return errors.Join(cliErr, adbErr, err)
 			}
 		}
-	}
-
-	// 2. 发送安全关机指令，确保安卓虚拟机数据正常落盘
-	if cliExe != "" {
-		fmt.Printf("[Emulator] 正在使用 mumu-cli 发送关机指令 (实例: %d)...\n", vmIndex)
-		cmd := exec.Command(cliExe, "control", "-v", fmt.Sprintf("%d", vmIndex), "shutdown")
-		cmd.Dir = filepath.Dir(cliExe)
-		_ = cmd.Run()
-	} else if adbExe != "" {
-		// 降级方案：若未找到 mumu-cli，尝试通过 ADB 发送软关机指令通知安卓系统落盘
-		fmt.Println("[Emulator] 未检测到 mumu-cli，尝试通过 ADB 发送软关机指令...")
-		_ = exec.Command(adbExe, "-s", adbAddress, "shell", "reboot", "-p").Run()
-	}
-
-	// 3. 切断 ADB 连接，杜绝守护机制因端口探测轮询而再次唤醒模拟器
-	if adbExe != "" {
-		_ = exec.Command(adbExe, "disconnect", adbAddress).Run()
-	}
-
-	// 4. 定向等待该实例退出（最长 15 秒，通过 CLI info 轮询，保障 Android 充分落盘且不派生 tasklist 外部进程）
-	vmTerminated := false
-	lastInfo := initialInfo
-	if cliExe != "" {
-		deadline := time.Now().Add(15 * time.Second)
-		for time.Now().Before(deadline) {
-			time.Sleep(500 * time.Millisecond)
-			if info, err := queryVMInfo(cliExe, vmIndex); err == nil {
-				lastInfo = info
-				if !info.IsProcessStarted {
-					vmTerminated = true
-					break
-				}
-			}
-		}
-	} else {
-		// 无 CLI 场景退化：留出 3 秒基础落盘缓冲后退出
-		time.Sleep(3 * time.Second)
-	}
-
-	// 5. 若目标实例超时未退出，仅针对该实例专属 PID 定向强杀，绝不误伤多开
-	if !vmTerminated && cliExe != "" {
-		fmt.Printf("[Emulator] 实例 %d 关机超时，执行专属 PID 定向兜底清理...\n", vmIndex)
-		if lastInfo.PID > 0 {
-			killPID(lastInfo.PID)
-		}
-		if lastInfo.HeadlessPID > 0 {
-			killPID(lastInfo.HeadlessPID)
+		if err != nil {
+			return errors.Join(cliErr, err)
 		}
 	}
-
-	// 6. 检查是否存在其他正在运行的实例：仅在用户开启选项且无其他多开实例时直接结束启动器主面板（绝不触碰 MuMuNxService 等系统底层服务）
-	if cliExe != "" && closeLauncher {
-		if !hasOtherRunningInstances(cliExe, vmIndex) {
-			fmt.Println("[Emulator] 已开启关闭启动器，正在退出 MuMu 启动器主面板...")
-			launcherExe := filepath.Base(mumuPath)
-			if launcherExe == "" {
-				launcherExe = "MuMuNxMain.exe"
-			}
-			_ = exec.Command("taskkill", "/F", "/IM", launcherExe).Run()
-		} else {
-			fmt.Println("[Emulator] 检测到其他模拟器实例仍在运行，保留 MuMu 启动器环境")
+	if owner, err := adbOwner(ctx, port); err == nil && owner == 0 {
+		if _, err := runMuMuCommand(ctx, c.ADB, "disconnect", c.Serial); err != nil {
+			fmt.Printf("[Emulator] 断开 ADB 失败: %v\n", err)
 		}
 	}
-
-	fmt.Println("[Emulator] MuMu 模拟器已安全关闭")
+	if closeLauncher && !other {
+		if err := closeMuMuLauncher(ctx, cli); err != nil {
+			return err
+		}
+	}
+	fmt.Println("[Emulator] 已确认目标实例退出")
 	return nil
 }
 
 type mumuVMInfo struct {
-	Index            any  `json:"index"`
-	IsProcessStarted bool `json:"is_process_started"`
-	PID              int  `json:"pid"`
-	HeadlessPID      int  `json:"headless_pid"`
+	Index            any    `json:"index"`
+	ADBHostIP        string `json:"adb_host_ip"`
+	ADBPort          any    `json:"adb_port"`
+	IsProcessStarted *bool  `json:"is_process_started"`
+	IsAndroidStarted bool   `json:"is_android_started"`
+	ErrorCode        int    `json:"error_code"`
 }
 
-// queryVMInfo 通过 mumu-cli 查询特定实例的运行状态与专属 PID
-func queryVMInfo(cliExe string, vmIndex int) (mumuVMInfo, error) {
-	cmd := exec.Command(cliExe, "info", "-v", fmt.Sprintf("%d", vmIndex))
-	cmd.Dir = filepath.Dir(cliExe)
-	out, err := cmd.Output()
+func (vm mumuVMInfo) running() bool { return *vm.IsProcessStarted || vm.IsAndroidStarted }
+
+func parseVMList(out []byte) (map[int]mumuVMInfo, error) {
+	var list map[int]mumuVMInfo
+	if err := json.Unmarshal(out, &list); err != nil {
+		var vm mumuVMInfo
+		if err := json.Unmarshal(out, &vm); err != nil {
+			return nil, err
+		}
+		index, err := strconv.Atoi(fmt.Sprint(vm.Index))
+		if err != nil {
+			return nil, err
+		}
+		list = map[int]mumuVMInfo{index: vm}
+	}
+	for i, vm := range list {
+		if i < 0 || fmt.Sprint(vm.Index) != strconv.Itoa(i) || vm.IsProcessStarted == nil || vm.ErrorCode != 0 {
+			return nil, errors.New("MuMu CLI 实例状态无效")
+		}
+	}
+	return list, nil
+}
+
+func queryVMList(ctx context.Context, cli string) (map[int]mumuVMInfo, error) {
+	out, err := runMuMuCommand(ctx, cli, "info", "-v", "all")
 	if err != nil {
-		return mumuVMInfo{}, err
+		return nil, err
 	}
-	var info mumuVMInfo
-	if err := json.Unmarshal(out, &info); err != nil {
-		return mumuVMInfo{}, err
-	}
-	return info, nil
+	return parseVMList(out)
 }
 
-// hasOtherRunningInstances 检查系统中除当前实例外是否还有其他 MuMu 实例正在运行（保护多开）
-func hasOtherRunningInstances(cliExe string, currentVMIndex int) bool {
-	cmd := exec.Command(cliExe, "info", "-v", "all")
-	cmd.Dir = filepath.Dir(cliExe)
-	out, err := cmd.Output()
-	if err != nil {
-		// 命令异常时采取 Fail-Safe 保守策略，默认判定有其他实例，防止误杀主面板
-		return true
+// 官方地址优先；字段缺失时只接受 Controller 明确提供的编号。
+func shutdownIndex(infos map[int]mumuVMInfo, declared *int, port int) (int, bool, error) {
+	index := -1
+	for i, vm := range infos {
+		if (vm.ADBHostIP == "127.0.0.1" || vm.ADBHostIP == "0.0.0.0") && fmt.Sprint(vm.ADBPort) == strconv.Itoa(port) {
+			if index >= 0 || (declared != nil && *declared != i) {
+				return -1, false, errors.New("CLI 与 Controller 实例映射冲突")
+			}
+			index = i
+		}
 	}
-	return parseOtherRunningInstances(out, currentVMIndex)
-}
-
-func parseOtherRunningInstances(out []byte, currentVMIndex int) bool {
-	targetIndexStr := fmt.Sprintf("%d", currentVMIndex)
-
-	// 尝试反序列化为数组（多实例场景）
-	var list []mumuVMInfo
-	if err := json.Unmarshal(out, &list); err == nil {
-		for _, vm := range list {
-			if fmt.Sprintf("%v", vm.Index) != targetIndexStr && vm.IsProcessStarted {
-				return true
+	if index >= 0 {
+		return index, true, nil
+	}
+	if declared != nil {
+		if vm, ok := infos[*declared]; ok {
+			p, _ := strconv.Atoi(fmt.Sprint(vm.ADBPort))
+			if (p == 0 || p == port) && (vm.ADBHostIP == "" || vm.ADBHostIP == "127.0.0.1" || vm.ADBHostIP == "0.0.0.0") {
+				return *declared, false, nil
 			}
 		}
-		return false
 	}
-
-	// 尝试反序列化为单个对象（单实例场景）
-	var single mumuVMInfo
-	if err := json.Unmarshal(out, &single); err == nil {
-		if fmt.Sprintf("%v", single.Index) != targetIndexStr && single.IsProcessStarted {
-			return true
-		}
-		return false
-	}
-
-	// 解析完全异常时，同样采取 Fail-Safe 保守策略
-	return true
+	return -1, false, errors.New("无法确认 Controller 所属 MuMu 实例")
 }
 
-// killPID 定向强制终止指定 PID 进程
-func killPID(pid int) {
-	if pid <= 0 {
-		return
+func confirmStopped(index int, vms map[int]uint32, infos map[int]mumuVMInfo) (bool, error) {
+	if vm, ok := infos[index]; !ok || vm.running() || vms[index] != 0 {
+		return false, errors.New("目标模拟器尚未退出")
 	}
-	_ = exec.Command("taskkill", "/F", "/PID", fmt.Sprintf("%d", pid)).Run()
+	for _, vm := range infos {
+		if vm.running() {
+			return true, nil
+		}
+	}
+	return len(vms) != 0, nil
+}
+
+func waitStopped(ctx context.Context, cli string, index int) (bool, error) {
+	for ctx.Err() == nil {
+		vms, err := queryHeadless(ctx)
+		if err == nil && vms[index] == 0 {
+			infos, err := queryVMList(ctx, cli)
+			if err == nil {
+				if other, err := confirmStopped(index, vms, infos); err == nil && ctx.Err() == nil {
+					return other, nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return false, ctx.Err()
+}
+
+// 实际进程检查修复 CLI 假停止。无法识别的 Headless 不视为退出。
+func queryHeadless(ctx context.Context) (map[int]uint32, error) {
+	out, err := runMuMuCommand(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		`$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter 'Name=''MuMuVMMHeadless.exe''' | ForEach-Object { if ($_.CommandLine -notmatch '--comment\s+"?MuMuPlayer-12\.0-(\d+)"?(?:\s|$)') { throw 'Unknown Headless instance' }; "$($Matches[1]) $($_.ProcessId)" }`)
+	if err != nil {
+		return nil, err
+	}
+	vms := make(map[int]uint32)
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var i int
+		var pid uint32
+		if _, err := fmt.Sscan(line, &i, &pid); err != nil || vms[i] != 0 || pid == 0 {
+			return nil, errors.New("Headless 清单无效")
+		}
+		vms[i] = pid
+	}
+	return vms, nil
+}
+
+func adbOwner(ctx context.Context, port int) (uint32, error) {
+	script := fmt.Sprintf(`$ErrorActionPreference='Stop'; Get-NetTCPConnection -State Listen | Where-Object {$_.LocalPort -eq %d -and $_.LocalAddress -in @('127.0.0.1','0.0.0.0')} | Select-Object -ExpandProperty OwningProcess -Unique`, port)
+	out, err := runMuMuCommand(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		return 0, err
+	}
+	pid, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 32)
+	return uint32(pid), err
+}
+
+func closeMuMuLauncher(ctx context.Context, cli string) error {
+	dir := filepath.Dir(cli)
+	root := dir
+	switch strings.ToLower(filepath.Base(dir)) {
+	case "nx_main", "shell", "emulatorshell":
+		root = filepath.Dir(dir)
+	}
+	script := `$ErrorActionPreference='Stop'; $root='` + strings.ReplaceAll(root, "'", "''") + `'; $names=@('` + strings.Join(knownExecutables, "','") + `');
+$dirs=@($root,(Join-Path $root 'nx_main'),(Join-Path $root 'shell'),(Join-Path $root 'EmulatorShell'))
+foreach ($p in @(Get-Process | Where-Object {$names -contains ($_.ProcessName+'.exe')})) {
+    if ($p.HasExited) {continue}
+    $null=$p.Handle
+    if ($dirs -notcontains [IO.Path]::GetDirectoryName($p.Path)) {continue}
+    if (Get-Process -Name MuMuVMMHeadless -ErrorAction SilentlyContinue) {throw 'VM still running'}
+    if ($p.CloseMainWindow() -and $p.WaitForExit(2000)) {continue}
+    if (!$p.HasExited) {
+        if (Get-Process -Name MuMuVMMHeadless -ErrorAction SilentlyContinue) {throw 'VM still running'}
+        $p.Kill()
+        if (!$p.WaitForExit(1000)) {throw 'Launcher exit timeout'}
+        Write-Output ('[Emulator] Closed launcher PID '+$p.Id)
+    }
+}`
+	out, err := runMuMuCommand(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	fmt.Print(string(out))
+	return err
+}
+
+func muMuCommand(ctx context.Context, exe string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	if filepath.IsAbs(exe) {
+		cmd.Dir = filepath.Dir(exe)
+	}
+	return cmd
+}
+
+func runMuMuCommand(ctx context.Context, exe string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	cmd := muMuCommand(ctx, exe, args...)
+	cmd.WaitDelay = 100 * time.Millisecond
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return out, fmt.Errorf("%s: %w (%s)", filepath.Base(exe), errors.Join(ctx.Err(), err), strings.TrimSpace(string(out)))
+	}
+	return out, nil
 }
 
 // stripJSONComments 轻量剥离 JSONC 中的 // 注释，仅做基础双引号包裹判断以防误伤 URL
