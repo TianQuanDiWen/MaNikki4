@@ -231,9 +231,6 @@
         },
         "post_delay": 500,
         "max_hit": 12,
-        "focus": {
-            "Node.Action.Succeeded": "图片识别关闭个人简介"
-        },
         "$__mpe_code": {
             "position": {
                 "x": 8250,

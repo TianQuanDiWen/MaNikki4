@@ -470,6 +470,7 @@
             "type": "Click"
         },
         "post_wait_freezes": 200,
+        "timeout": 60000,
         "next": [
             "竞技场_推荐搭配确认",
             "竞技场_推荐搭配"
@@ -500,6 +501,7 @@
             "type": "Click"
         },
         "post_wait_freezes": 2000,
+        "timeout": 60000,
         "next": [
             "竞技场_推荐搭配下一步确定",
             "竞技场_推荐搭配完成"
