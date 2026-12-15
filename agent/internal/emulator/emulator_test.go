@@ -92,42 +92,33 @@ func TestResolveMXUResource(t *testing.T) {
 }
 
 func TestShutdownTarget(t *testing.T) {
-	infos, err := parseVMList([]byte(`{"0":{"index":"0","is_process_started":true},"2":{"index":"2","is_process_started":false,"adb_host_ip":"127.0.0.1","adb_port":16420}}`))
+	infos, err := parseVMList([]byte(`{"0":{"index":"0","error_code":5},"2":{"index":"2","adb_host_ip":"127.0.0.1","adb_port":16420}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if index, official, err := shutdownIndex(infos, nil, 16420); err != nil || index != 2 || !official {
+	if index, err := shutdownIndex(infos, nil, 16420); err != nil || index != 2 {
 		t.Fatalf("official target: %d %v", index, err)
 	}
 	index := 2
-	if _, _, err := shutdownIndex(infos, &index, 16440); err == nil {
+	if _, err := shutdownIndex(infos, &index, 16440); err == nil {
 		t.Fatal("conflicting official port accepted")
 	}
-	if _, _, err := shutdownIndex(infos, nil, 16440); err == nil {
+	if _, err := shutdownIndex(infos, nil, 16440); err == nil {
 		t.Fatal("unknown target accepted")
 	}
-	stopped, err := parseVMList([]byte(`{"index":"2","is_process_started":false,"error_code":0}`))
+	stopped, err := parseVMList([]byte(`{"index":"2","error_code":0}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i, official, err := shutdownIndex(stopped, &index, 16420); err != nil || i != 2 || official {
+	if i, err := shutdownIndex(stopped, &index, 16420); err != nil || i != 2 {
 		t.Fatalf("Controller fallback: %d %v", i, err)
-	}
-	if _, err := confirmStopped(2, map[int]uint32{2: 20}, stopped); err == nil {
-		t.Fatal("CLI false stop accepted")
-	}
-	if other, err := confirmStopped(2, map[int]uint32{0: 10}, infos); err != nil || !other {
-		t.Fatalf("peer not protected: %v %v", other, err)
-	}
-	if other, err := confirmStopped(2, nil, stopped); err != nil || other {
-		t.Fatalf("stopped target: %v %v", other, err)
 	}
 }
 
 func TestShutdownTimeout(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
-	if _, err := waitStopped(ctx, "unused", 2); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := waitStopped(ctx, 2); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout not reported: %v", err)
 	}
 }
