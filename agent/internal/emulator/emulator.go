@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,12 +19,10 @@ import (
 )
 
 const (
-	defaultPackageName = "com.papegames.nn4.cn"
-	defaultADBAddress  = "127.0.0.1:16384"
-
-	pkgCN   = "com.papegames.nn4.cn"
-	pkgTW   = "com.shining.nikki4.tw"
-	pkgTWGP = "com.papegames.nn4.tw"
+	vmTimeout         = 60 * time.Second
+	defaultADBAddress = "127.0.0.1:16384"
+	pretaskName       = "__MXU_PRETASK__启动模拟器与游戏"
+	loginEntry        = "登陆游戏"
 )
 
 var knownExecutables = []string{
@@ -45,186 +45,120 @@ func Run(args []string) error {
 		return fmt.Errorf("resolve runtime path: %w", err)
 	}
 
-	// 1. 读取既有配置中定义的 ADB 端口、路径、模拟器路径、资源服务器与实例序号
-	cfgADBAddress, cfgADBPath, cfgMuMuPath, cfgResource, vmIndex := loadConfig(paths.Root)
-	adbAddress := defaultADBAddress
-	if cfgADBAddress != "" {
-		adbAddress = cfgADBAddress
-	}
-
-	// 2. 解析 MXU 传入的 option 参数与目标区服
-	var inputPath string
-	var rawJSON string
-	remaining := flags.Args()
-	if len(remaining) > 0 {
-		rawJSON = remaining[len(remaining)-1]
-		inputPath = extractMuMuPathFromJSON(rawJSON)
-	}
-	if inputPath == "" {
-		inputPath = cfgMuMuPath
-	}
-
-	serverOpt := detectServer(rawJSON, cfgResource)
-	fmt.Printf("[Emulator] 确认运行区服: %s\n", serverOpt)
-
-	// 3. 定位 MuMu 路径（显式输入 -> 正在运行 -> 注册表关联 -> 默认目录 -> 置顶弹窗）
-	mumuPath, wasAutoDetected, err := resolveMuMuPath(inputPath, true)
+	cfg, err := loadConfig(paths.Root)
 	if err != nil {
-		return fmt.Errorf("定位 MuMu 模拟器失败: %w", err)
+		return fmt.Errorf("读取模拟器配置: %w", err)
 	}
-	fmt.Printf("[Emulator] 确认 MuMu 路径: %s\n", mumuPath)
-
-	// 4. 自动检测或弹窗选择时写回配置供 UI 回显
-	if wasAutoDetected || inputPath == "" {
-		if err := savePathToConfig(paths.Root, mumuPath); err != nil {
-			fmt.Printf("[Emulator] 警告: 写回配置文件失败: %v\n", err)
-		} else {
-			fmt.Println("[Emulator] 模拟器路径已写入 MXU 配置文件")
+	var opts muMuOptions
+	if remaining := flags.Args(); len(remaining) > 0 {
+		if err := json.Unmarshal([]byte(remaining[len(remaining)-1]), &opts); err != nil {
+			return fmt.Errorf("读取预任务选项: %w", err)
+		}
+	}
+	resource, login, err := mxuSelection(filepath.Dir(paths.Resource), cfg.Controller)
+	if err != nil {
+		return err
+	}
+	explicit := cmp.Or(opts.Server, os.Getenv("PI_RESOURCE"))
+	if explicit != "" && (appResource(explicit) == "" || resource != "" && resource != appResource(explicit)) {
+		return errors.New("指定区服与 MXU 活动资源不一致或无法识别")
+	}
+	if resource == "" {
+		if opts.MuMuConfig != nil && explicit == "" {
+			return errors.New("缺少 MXU 活动队列，无法确认当前区服")
+		}
+		resource = appResource(cmp.Or(explicit, cfg.Resource, "官服"))
+		if resource == "" {
+			return errors.New("无法确认当前区服")
 		}
 	}
 
-	// 5. 定位 adb.exe
-	adbExe := resolveADBPath(paths.Lib, mumuPath, cfgADBPath)
-	if adbExe == "" {
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	cli, err := resolveMuMuCLI(ctx, paths.Root, true, opts.path(), cfg.Option.path(), cfg.ADB.Path)
+	if err != nil {
+		return err
+	}
+	adb := resolveADBPath(paths.Lib, cli, cfg.ADB.Path)
+	if adb == "" {
 		return errors.New("未找到可用的 adb.exe，请检查环境")
 	}
-
-	// 6. 确保模拟器已启动并且 Android 系统完全就绪
-	if err := ensureEmulatorRunning(mumuPath, adbExe, adbAddress, vmIndex); err != nil {
+	addr := cmp.Or(cfg.ADB.Address, defaultADBAddress)
+	if err := ensureEmulatorRunning(ctx, cli, adb, addr, cfg.ADB.Config.Extras.MuMu.Index); err != nil {
 		return fmt.Errorf("启动/连接模拟器失败: %w", err)
 	}
 
-	// 7. 拉起闪耀暖暖并确保其运行就绪
-	if err := launchGameApp(mumuPath, adbExe, adbAddress, vmIndex, serverOpt); err != nil {
-		return fmt.Errorf("拉起游戏应用失败: %w", err)
+	// MXU 不提交预任务的 entry。只有已核实的紧随登陆才可接手拉起。
+	if opts.MuMuConfig != nil && login {
+		return nil
 	}
-
-	fmt.Println("[Emulator] 启动准备完成，无缝移交 Controller")
-	return nil
+	return launchWithoutLogin(ctx, paths.Resource, adb, addr, resource)
 }
 
-// extractServerFromJSON 从 MXU 传入的 option JSON 或配置文件中解析 ServerOption (CN / TW / TW_GP)
-func extractServerFromJSON(rawJSON string) string {
-	if !strings.HasPrefix(strings.TrimSpace(rawJSON), "{") {
-		return ""
-	}
-	var data map[string]any
-	if err := json.Unmarshal([]byte(rawJSON), &data); err != nil {
-		return ""
-	}
-	parseVal := func(target any) string {
-		if val, ok := target.(string); ok {
-			return strings.TrimSpace(val)
-		}
-		if sub, ok := target.(map[string]any); ok {
-			for _, k := range []string{"caseName", "case", "value", "name"} {
-				if v, ok := sub[k].(string); ok && strings.TrimSpace(v) != "" {
-					return strings.TrimSpace(v)
-				}
-			}
-		}
-		return ""
-	}
-	if v := parseVal(data["ServerOption"]); v != "" {
-		return v
-	}
-	if parseVal(data["ServerOption_TW_GP"]) == "Yes" {
-		return "TW_GP"
-	}
-	if parseVal(data["ServerOption_TW"]) == "Yes" {
-		return "TW"
-	}
-	if opt, ok := data["option"].(map[string]any); ok {
-		if v := parseVal(opt["ServerOption"]); v != "" {
-			return v
-		}
-		if parseVal(opt["ServerOption_TW_GP"]) == "Yes" {
-			return "TW_GP"
-		}
-		if parseVal(opt["ServerOption_TW"]) == "Yes" {
-			return "TW"
-		}
-	}
-	return ""
+type muMuOptions struct {
+	Path       string `json:"mumu_path"`
+	MuMuConfig *struct {
+		Path string `json:"mumu_path"`
+	} `json:"MuMuConfig"`
+	Server string `json:"ServerOption"`
 }
 
-// detectServer 解析目标区服（CLI 选项优先，其次为 PI_RESOURCE 环境变量，再次为配置中的 resource）
-func detectServer(rawJSON, cfgResource string) string {
-	if s := extractServerFromJSON(rawJSON); s != "" {
-		return s
+func (o muMuOptions) path() string {
+	if o.MuMuConfig != nil {
+		return strings.TrimSpace(cmp.Or(o.Path, o.MuMuConfig.Path))
 	}
-	if env := os.Getenv("PI_RESOURCE"); env != "" {
-		if strings.Contains(env, "台服") || strings.EqualFold(env, "TW") {
-			return "TW"
-		}
-		if strings.Contains(env, "官服") || strings.Contains(env, "国服") || strings.EqualFold(env, "CN") {
-			return "CN"
-		}
-	}
-	if strings.Contains(cfgResource, "台服") || strings.EqualFold(cfgResource, "TW") {
-		return "TW"
-	}
-	return "CN"
+	return strings.TrimSpace(o.Path)
 }
 
-// extractMuMuPathFromJSON 从 MXU 传入的 JSON 字符串中提取 mumu_path
-func extractMuMuPathFromJSON(rawJSON string) string {
-	if !strings.HasPrefix(strings.TrimSpace(rawJSON), "{") {
+func appResource(name string) string {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case "官服", "国服", "CN":
+		return "官服"
+	case "台服", "TW", "TW_GP":
+		return "台服"
+	default:
 		return ""
 	}
-	var data map[string]any
-	if err := json.Unmarshal([]byte(rawJSON), &data); err != nil {
-		return ""
-	}
-	if val, ok := data["mumu_path"].(string); ok && strings.TrimSpace(val) != "" {
-		return strings.TrimSpace(val)
-	}
-	if sub, ok := data["MuMuConfig"].(map[string]any); ok {
-		if val, ok := sub["mumu_path"].(string); ok && strings.TrimSpace(val) != "" {
-			return strings.TrimSpace(val)
-		}
-	}
-	return ""
 }
 
-// resolveMuMuPath 通用解析 MuMu 可执行文件绝对路径。allowDialog 控制在所有自动探测未命中时是否呼出 WinForms 置顶弹窗。
-func resolveMuMuPath(inputPath string, allowDialog bool) (string, bool, error) {
-	if inputPath != "" {
-		clean := filepath.Clean(inputPath)
-		if fileExists(clean) {
-			return clean, false, nil
-		}
-		if exe := searchKnownExeInDir(clean); exe != "" {
-			return exe, false, nil
+// 路径只定位管理程序，实例身份另由官方列表核对。只有启动允许选择并回填路径。
+func resolveMuMuCLI(ctx context.Context, root string, allowDialog bool, hints ...string) (string, error) {
+	for _, path := range hints {
+		if cli := findMuMuCli(path); cli != "" {
+			return cli, nil
 		}
 	}
-
-	if p := findPathFromRunningProcess(); p != "" {
-		return p, true, nil
+	path := findPathFromRunningProcess(ctx)
+	if path == "" {
+		path = findPathFromRegistry(ctx)
 	}
-	if p := findPathFromRegistry(); p != "" {
-		return p, true, nil
+	if path == "" {
+		path = findPathFromDefaultProgramFiles()
 	}
-	if p := findPathFromDefaultProgramFiles(); p != "" {
-		return p, true, nil
+	cli := findMuMuCli(path)
+	if cli == "" && allowDialog {
+		var err error
+		path, err = openFileDialog(ctx)
+		if err != nil {
+			return "", err
+		}
+		cli = findMuMuCli(path)
 	}
-
-	if !allowDialog {
-		return "", false, nil
+	if cli == "" {
+		return "", errors.New("未找到 MuMu CLI，无法确认目标实例")
 	}
-
-	fmt.Println("[Emulator] 未自动检测到默认安装路径，正在呼出置顶文件选择框...")
-	selected, err := openFileDialog()
-	if err != nil || selected == "" {
-		return "", false, errors.New("未选择模拟器路径")
+	if allowDialog {
+		if err := savePathToConfig(root, path); err != nil {
+			fmt.Printf("[Emulator] 警告: 写回配置文件失败: %v\n", err)
+		}
 	}
-	return selected, true, nil
+	return cli, nil
 }
 
 // findPathFromRunningProcess 查询系统中正在运行的 MuMu 进程路径
-func findPathFromRunningProcess() string {
+func findPathFromRunningProcess(ctx context.Context) string {
 	psCmd := `Get-Process | Where-Object { $_.ProcessName -match '^(MuMuNxMain|MuMuPlayer|MuMuManager|NemuPlayer)$' } | Select-Object -ExpandProperty Path -First 1`
-	cmd := exec.Command("powershell", "-NoProfile", "-Command", psCmd)
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", psCmd)
 	if out, err := cmd.Output(); err == nil {
 		p := strings.TrimSpace(string(out))
 		if p != "" && fileExists(p) {
@@ -235,7 +169,7 @@ func findPathFromRunningProcess() string {
 }
 
 // findPathFromRegistry 查询 Windows 注册表中的关联指令与安装目录
-func findPathFromRegistry() string {
+func findPathFromRegistry(ctx context.Context) string {
 	assocKeys := []string{
 		`HKLM\SOFTWARE\Classes\MuMuPlayer.apk\shell\open\command`,
 		`HKCU\Software\Classes\MuMuPlayer.apk\shell\open\command`,
@@ -243,7 +177,7 @@ func findPathFromRegistry() string {
 		`HKCU\Software\Classes\Applications\Nemux.exe\shell\open\command`,
 	}
 	for _, key := range assocKeys {
-		if out, err := exec.Command("reg", "query", key, "/ve").Output(); err == nil {
+		if out, err := exec.CommandContext(ctx, "reg", "query", key, "/ve").Output(); err == nil {
 			if exe := extractExeFromCmd(string(out)); exe != "" {
 				return exe
 			}
@@ -258,7 +192,7 @@ func findPathFromRegistry() string {
 	}
 	for _, key := range regKeys {
 		for _, v := range []string{"InstallDir", "AppPath"} {
-			if out, err := exec.Command("reg", "query", key, "/v", v).Output(); err == nil {
+			if out, err := exec.CommandContext(ctx, "reg", "query", key, "/v", v).Output(); err == nil {
 				val := parseRegValue(string(out))
 				if fileExists(val) {
 					return val
@@ -337,6 +271,15 @@ func searchKnownExeInDir(dir string) string {
 }
 
 func findMuMuCli(mumuPath string) string {
+	if mumuPath == "" {
+		return ""
+	}
+	if !fileExists(mumuPath) {
+		mumuPath = searchKnownExeInDir(mumuPath)
+		if mumuPath == "" {
+			return ""
+		}
+	}
 	return searchFileInDirs(filepath.Dir(mumuPath), "mumu-cli.exe", "..", "nx_main", "../nx_main", "../../nx_main")
 }
 
@@ -357,9 +300,9 @@ func resolveADBPath(libDir, mumuPath, cfgADBPath string) string {
 }
 
 // openFileDialog 借助轻量 PowerShell WinForms 呼出原生置顶文件选择框（TopMost=true）
-func openFileDialog() (string, error) {
+func openFileDialog(ctx context.Context) (string, error) {
 	psCmd := `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Title = '请选择 MuMu 模拟器主程序 (如 MuMuNxMain.exe 或 MuMuPlayer.exe)'; $f.Filter = 'MuMu可执行程序 (*.exe)|MuMu*.exe;Nemu*.exe;*.exe|所有文件 (*.*)|*.*'; $t = New-Object System.Windows.Forms.Form; $t.TopMost = $true; if ($f.ShowDialog($t) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName }`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err
@@ -371,145 +314,114 @@ func openFileDialog() (string, error) {
 	return res, nil
 }
 
-// ensureEmulatorRunning 确保模拟器启动并在指定端口就绪（严格配置 cmd.Dir 避免闪退）
-func ensureEmulatorRunning(mumuPath, adbExe, adbAddress string, vmIndex int) error {
-	_ = exec.Command(adbExe, "connect", adbAddress).Run()
-	if isEmulatorReady(adbExe, adbAddress) {
-		fmt.Println("[Emulator] 检测到 MuMu 模拟器已处于运行就绪状态")
-		return nil
+// 停机时官方列表没有端口，只能按已核实的编号开机；设备上线后再核对映射。
+func ensureEmulatorRunning(ctx context.Context, cli, adb, addr string, declared *int) error {
+	port, err := localADBPort(addr)
+	if err != nil {
+		return err
 	}
-
-	fmt.Println("[Emulator] 正在启动 MuMu 模拟器...")
-	cliExe := findMuMuCli(mumuPath)
-	if cliExe != "" {
-		cmd := muMuCommand(context.Background(), cliExe, "control", "-v", strconv.Itoa(vmIndex), "launch")
-		_ = cmd.Start()
-	} else {
-		cmd := muMuCommand(context.Background(), mumuPath)
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("启动进程失败: %w", err)
+	infos, err := queryVMList(ctx, cli)
+	if err != nil {
+		return err
+	}
+	index, err := instanceIndex(infos, declared, port, true)
+	if err != nil {
+		return err
+	}
+	cold := infos[index].ADBPort == nil
+	if cold {
+		if err := verifyStoppedPort(cli, index, port); err != nil {
+			return err
+		}
+		fmt.Printf("[Emulator] 启动实例 %d (%s)\n", index, addr)
+		if _, err := runMuMuCommand(ctx, cli, "control", "-v", strconv.Itoa(index), "launch"); err != nil {
+			return err
 		}
 	}
-
-	fmt.Printf("[Emulator] 等待模拟器系统与 ADB 就绪 (%s)...\n", adbAddress)
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		time.Sleep(1500 * time.Millisecond)
-		_ = exec.Command(adbExe, "connect", adbAddress).Run()
-		if isEmulatorReady(adbExe, adbAddress) {
-			fmt.Println("[Emulator] MuMu 模拟器系统已完全就绪！")
-			return nil
+	for {
+		_, _ = runMuMuCommand(ctx, adb, "connect", addr)
+		if cold {
+			state, err := runMuMuCommand(ctx, adb, "-s", addr, "get-state")
+			if err == nil && strings.TrimSpace(string(state)) == "device" {
+				infos, err = queryVMList(ctx, cli)
+				if err != nil {
+					return err
+				}
+				if _, err := instanceIndex(infos, &index, port, false); err != nil {
+					return err
+				}
+				cold = false
+			}
+		}
+		if !cold {
+			out, err := runMuMuCommand(ctx, adb, "-s", addr, "shell", "getprop", "sys.boot_completed")
+			if err == nil && strings.TrimSpace(string(out)) == "1" {
+				fmt.Printf("[Emulator] 确认实例 %d (%s) 系统已就绪\n", index, addr)
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(1500 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("等待 MuMu 模拟器启动就绪超时 (60s, 目标: %s)", adbAddress)
 }
 
-func isEmulatorReady(adbExe, adbAddress string) bool {
-	out, err := exec.Command(adbExe, "-s", adbAddress, "get-state").CombinedOutput()
-	if err != nil || strings.TrimSpace(string(out)) != "device" {
-		return false
+// 停机 CLI 不返回地址；只读目标配置验证端口，不能把启动后超时当身份探测。
+func verifyStoppedPort(cli string, index, port int) error {
+	path := filepath.Join(muMuInstallDir(cli), "vms", fmt.Sprintf("MuMuPlayer-12.0-%d", index), "configs", "vm_config.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("无法确认停止的 MuMu 实例 %d 的 ADB 端口: %w", index, err)
 	}
-	bootOut, err := exec.Command(adbExe, "-s", adbAddress, "shell", "getprop", "sys.boot_completed").Output()
-	return err == nil && strings.TrimSpace(string(bootOut)) == "1"
-}
-
-func detectPackageName(adbExe, adbAddress, server string) string {
-	installed := make(map[string]bool)
-	var all []string
-	if out, err := exec.Command(adbExe, "-s", adbAddress, "shell", "pm", "list", "packages").Output(); err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
-			line = strings.TrimPrefix(strings.TrimSpace(line), "package:")
-			if line == pkgTW || line == pkgTWGP || line == pkgCN || strings.Contains(line, "nn4") {
-				installed[line] = true
-				all = append(all, line)
+	var cfg struct {
+		VM struct {
+			NAT struct {
+				PortForward struct {
+					ADB struct {
+						HostPort any `json:"host_port"`
+					} `json:"adb"`
+				} `json:"port_forward"`
 			}
 		}
 	}
-
-	if server == "TW_GP" {
-		if installed[pkgTWGP] {
-			return pkgTWGP
-		}
-		if installed[pkgTW] {
-			return pkgTW
-		}
-	} else if server == "TW" {
-		if installed[pkgTW] {
-			return pkgTW
-		}
-		if installed[pkgTWGP] {
-			return pkgTWGP
-		}
-	} else {
-		if installed[pkgCN] {
-			return pkgCN
-		}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("无法读取 MuMu 实例 %d 的 ADB 端口: %w", index, err)
 	}
-
-	if len(all) > 0 {
-		return all[0]
+	if fmt.Sprint(cfg.VM.NAT.PortForward.ADB.HostPort) != strconv.Itoa(port) {
+		return fmt.Errorf("MuMu 实例 %d 的 ADB 端口与配置地址不匹配（请求 %d）", index, port)
 	}
-	if server == "TW_GP" {
-		return pkgTWGP
-	}
-	if server == "TW" {
-		return pkgTW
-	}
-	return defaultPackageName
+	return nil
 }
 
-func isAppRunning(adbExe, adbAddress, pkg string) bool {
-	out, err := exec.Command(adbExe, "-s", adbAddress, "shell", "pidof", pkg).Output()
-	return err == nil && strings.TrimSpace(string(out)) != ""
-}
-
-// launchOrFocusApp 统一启动或将应用激活至前台（mumu-cli -> am start -> monkey 三级降级）
-func launchOrFocusApp(mumuPath, adbExe, adbAddress string, vmIndex int, pkg string, allowMonkey bool) {
-	if cliExe := findMuMuCli(mumuPath); cliExe != "" {
-		cmd := muMuCommand(context.Background(), cliExe, "control", "-v", strconv.Itoa(vmIndex), "app", "launch", "--package", pkg)
-		if err := cmd.Run(); err == nil {
-			return
-		}
+// 单选启动时还没有 Maa Controller。沿用同一对 Pipeline 动作，不再探测/重试游戏进程。
+func launchWithoutLogin(ctx context.Context, resource, adb, addr, server string) error {
+	data, err := os.ReadFile(filepath.Join(resource, "pipeline", "登陆游戏.json"))
+	if err != nil {
+		return err
 	}
-	cmd := exec.Command(adbExe, "-s", adbAddress, "shell", "am", "start", "-n", pkg+"/com.nikki.nn4lib.NN4PlayerActivity")
-	if err := cmd.Run(); err == nil || !allowMonkey {
-		return
+	var nodes map[string]struct {
+		Action struct{ Param struct{ Package, Cmd string } }
 	}
-	_ = exec.Command(adbExe, "-s", adbAddress, "shell", "monkey", "-p", pkg, "1").Run()
-}
-
-func launchGameApp(mumuPath, adbExe, adbAddress string, vmIndex int, server string) error {
-	pkg := detectPackageName(adbExe, adbAddress, server)
-	fmt.Printf("[Emulator] 目标游戏包名: %s\n", pkg)
-
-	if isAppRunning(adbExe, adbAddress, pkg) {
-		fmt.Println("[Emulator] 检测到游戏进程已在运行，唤起至前台...")
-		launchOrFocusApp(mumuPath, adbExe, adbAddress, vmIndex, pkg, false)
-		time.Sleep(2 * time.Second)
-		return nil
+	if err := json.Unmarshal(data, &nodes); err != nil {
+		return err
 	}
-
-	fmt.Println("[Emulator] 正在拉起《闪耀暖暖》游戏应用...")
-	launchOrFocusApp(mumuPath, adbExe, adbAddress, vmIndex, pkg, true)
-
-	fmt.Println("[Emulator] 等待游戏进程就绪...")
-	deadline := time.Now().Add(20 * time.Second)
-	retried := false
-	startTime := time.Now()
-	for time.Now().Before(deadline) {
-		time.Sleep(1 * time.Second)
-		if isAppRunning(adbExe, adbAddress, pkg) {
-			fmt.Println("[Emulator] 游戏进程已确立，预留缓冲移交 Controller...")
-			time.Sleep(3 * time.Second)
-			return nil
-		}
-		if !retried && time.Since(startTime) >= 10*time.Second {
-			fmt.Println("[Emulator] 启动用时较长，重新尝试发送拉起指令...")
-			launchOrFocusApp(mumuPath, adbExe, adbAddress, vmIndex, pkg, true)
-			retried = true
-		}
+	name := "公共：唤起官服"
+	if server == "台服" {
+		name = "公共：唤起台服"
 	}
-	return fmt.Errorf("等待游戏应用启动超时 (20s, 包名: %s)", pkg)
+	param := nodes[name].Action.Param
+	cmd := param.Cmd
+	if param.Package != "" {
+		cmd = "am start -n " + param.Package
+	}
+	if cmd == "" {
+		return fmt.Errorf("缺少 %s 动作", name)
+	}
+	fmt.Printf("[Emulator] 单独启动：%s\n", name)
+	_, err = runMuMuCommand(ctx, adb, "-s", addr, "shell", cmd)
+	return err
 }
 
 // resolveConfigPath 统一管理配置文件优先级探测与目标目录创建
@@ -530,81 +442,116 @@ func resolveConfigPath(projectRoot string, ensureDir bool) string {
 	return target
 }
 
-// resolveMXUResource 从 MXU 运行时配置（mxu-MaNikki4.json）中解析用户当前激活的资源包名称
-func resolveMXUResource(projectRoot string) string {
-	candidates := []string{
-		filepath.Join(projectRoot, "config", "mxu-MaNikki4.json"),
-		filepath.Join(projectRoot, "assets", "config", "mxu-MaNikki4.json"),
+// 在开机之前读同一份 MXU 快照；maa_pi_config.resource 是工具旧配置，不覆盖 MXU 当前资源。
+func mxuSelection(project, controller string) (string, bool, error) {
+	data, err := os.ReadFile(filepath.Join(project, "config", "mxu-MaNikki4.json"))
+	if os.IsNotExist(err) {
+		return "", false, nil
 	}
-	for _, p := range candidates {
-		if data, err := os.ReadFile(p); err == nil {
-			var mxuCfg struct {
-				Instances []struct {
-					ID           string `json:"id"`
-					ResourceName string `json:"resourceName"`
-				} `json:"instances"`
-				LastActiveInstanceID string `json:"lastActiveInstanceId"`
+	if err != nil {
+		return "", false, err
+	}
+	var cfg struct {
+		Instances []struct {
+			ID, ResourceName, ControllerName string
+			Tasks                            []struct {
+				TaskName            string
+				Enabled             *bool
+				EnabledByController map[string]bool
 			}
-			if err := json.Unmarshal(data, &mxuCfg); err == nil {
-				for _, inst := range mxuCfg.Instances {
-					if inst.ID == mxuCfg.LastActiveInstanceID && strings.TrimSpace(inst.ResourceName) != "" {
-						return strings.TrimSpace(inst.ResourceName)
-					}
-				}
-				if len(mxuCfg.Instances) > 0 && strings.TrimSpace(mxuCfg.Instances[0].ResourceName) != "" {
-					return strings.TrimSpace(mxuCfg.Instances[0].ResourceName)
-				}
+		}
+		LastActiveInstanceID  string
+		InterfaceTaskSnapshot []string
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return "", false, err
+	}
+	found := false
+	var resource, first string
+	var pretask, consistent bool
+	for _, inst := range cfg.Instances {
+		if cfg.LastActiveInstanceID == "" || inst.ID != cfg.LastActiveInstanceID {
+			continue
+		}
+		if found || inst.ControllerName == "" || (controller != "" && controller != inst.ControllerName) {
+			return "", false, errors.New("MXU 活动实例或控制器冲突")
+		}
+		found, consistent = true, true
+		resource, controller = inst.ResourceName, inst.ControllerName
+		for _, task := range inst.Tasks {
+			enabled, ok := task.EnabledByController[controller]
+			if task.TaskName == "" || !ok || task.Enabled == nil || enabled != *task.Enabled {
+				consistent = false
+				break
+			}
+			if !enabled {
+				continue
+			}
+			if task.TaskName == pretaskName {
+				pretask = true
+			} else if first == "" {
+				first = task.TaskName
 			}
 		}
 	}
-	return ""
+	if !found || (resource != "官服" && resource != "台服") {
+		return "", false, errors.New("无法确认 MXU 活动实例的区服")
+	}
+	var pi struct {
+		Controller []struct{ Name, Type string }
+		Task       []struct{ Name, Entry string }
+	}
+	data, err = os.ReadFile(filepath.Join(project, "interface.json"))
+	if err != nil {
+		return "", false, err
+	}
+	if err := json.Unmarshal(data, &pi); err != nil {
+		return "", false, err
+	}
+	if !slices.ContainsFunc(pi.Controller, func(c struct{ Name, Type string }) bool { return c.Name == controller && c.Type == "Adb" }) {
+		return "", false, errors.New("MXU 活动控制器不是当前项目的 ADB 控制器")
+	}
+	if !pretask || !consistent || first != loginEntry || len(pi.Task) != len(cfg.InterfaceTaskSnapshot) {
+		return resource, false, nil
+	}
+	login := false
+	for i, task := range pi.Task {
+		if task.Name != cfg.InterfaceTaskSnapshot[i] {
+			return resource, false, nil
+		}
+		if task.Name == first {
+			login = task.Entry == loginEntry
+		}
+	}
+	return resource, login, nil
 }
 
-// loadConfig 从现有配置文件加载已配置的 ADB 地址、路径、模拟器路径与实例序号
-func loadConfig(projectRoot string) (string, string, string, string, int) {
-	cfgPath := resolveConfigPath(projectRoot, false)
-	if !fileExists(cfgPath) {
-		mxuRes := resolveMXUResource(projectRoot)
-		return "", "", "", mxuRes, 0
-	}
-	data, err := os.ReadFile(cfgPath)
-	if err != nil {
-		mxuRes := resolveMXUResource(projectRoot)
-		return "", "", "", mxuRes, 0
-	}
-	var root struct {
-		Resource string `json:"resource"`
-		ADB      struct {
-			Address string `json:"address"`
-			ADBPath string `json:"adb_path"`
-			Config  struct {
-				Extras struct {
-					MuMu struct {
-						Index int `json:"index"`
-					} `json:"mumu"`
-				} `json:"extras"`
-			} `json:"config"`
-		} `json:"adb"`
-		Option struct {
-			MuMuPath   string `json:"mumu_path"`
-			MuMuConfig struct {
-				MuMuPath string `json:"mumu_path"`
-			} `json:"MuMuConfig"`
-		} `json:"option"`
-	}
-	if err := json.Unmarshal(stripJSONComments(data), &root); err == nil {
-		mumuPath := root.Option.MuMuPath
-		if mumuPath == "" {
-			mumuPath = root.Option.MuMuConfig.MuMuPath
+type emulatorConfig struct {
+	Resource, Controller string
+	ADB                  struct {
+		Address string
+		Path    string `json:"adb_path"`
+		Config  struct {
+			Extras struct {
+				MuMu struct {
+					Index *int
+				}
+			}
 		}
-		res := strings.TrimSpace(root.Resource)
-		if mxuRes := resolveMXUResource(projectRoot); mxuRes != "" {
-			res = mxuRes
-		}
-		return strings.TrimSpace(root.ADB.Address), strings.TrimSpace(root.ADB.ADBPath), strings.TrimSpace(mumuPath), res, root.ADB.Config.Extras.MuMu.Index
 	}
-	mxuRes := resolveMXUResource(projectRoot)
-	return "", "", "", mxuRes, 0
+	Option muMuOptions
+}
+
+func loadConfig(root string) (emulatorConfig, error) {
+	var cfg emulatorConfig
+	data, err := os.ReadFile(resolveConfigPath(root, false))
+	if os.IsNotExist(err) {
+		return cfg, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(stripJSONComments(data), &cfg)
+	}
+	return cfg, err
 }
 
 // savePathToConfig 写入或更新配置至 maa_pi_config.json
@@ -637,8 +584,8 @@ func savePathToConfig(projectRoot, mumuPath string) error {
 }
 
 // ShutdownEmulator 仅关闭当前 Controller 所属实例。
-func ShutdownEmulator(controllerInfo string, closeLauncher bool) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+func ShutdownEmulator(root, controllerInfo string, closeLauncher bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
 	defer cancel()
 	var c struct {
 		Type   string `json:"type"`
@@ -656,30 +603,21 @@ func ShutdownEmulator(controllerInfo string, closeLauncher bool) error {
 	if err := json.Unmarshal([]byte(controllerInfo), &c); err != nil {
 		return err
 	}
-	portText, local := strings.CutPrefix(c.Serial, "127.0.0.1:")
-	port, err := strconv.Atoi(portText)
-	if c.Type != "adb" || !filepath.IsAbs(c.ADB) || !fileExists(c.ADB) || !local || err != nil || port < 1 || port > 65535 {
+	port, err := localADBPort(c.Serial)
+	if c.Type != "adb" || !filepath.IsAbs(c.ADB) || !fileExists(c.ADB) || err != nil {
 		return errors.New("当前 Controller 不是有效的本地 MuMu ADB 连接")
 	}
 	meta := c.Config.Extras.MuMu
-	cli := findMuMuCli(c.ADB)
-	if cli == "" && meta.Path != "" {
-		path := meta.Path
-		if !fileExists(path) {
-			path = searchKnownExeInDir(path)
-		}
-		if path != "" {
-			cli = findMuMuCli(path)
-		}
-	}
-	if cli == "" {
-		return errors.New("当前 Controller 无法定位 MuMu CLI")
+	cfg, _ := loadConfig(root)
+	cli, err := resolveMuMuCLI(ctx, root, false, meta.Path, cfg.Option.path(), c.ADB)
+	if err != nil {
+		return err
 	}
 	infos, err := queryVMList(ctx, cli)
 	if err != nil {
 		return err
 	}
-	index, err := shutdownIndex(infos, meta.Index, port)
+	index, err := instanceIndex(infos, meta.Index, port, false)
 	if err != nil {
 		return err
 	}
@@ -705,6 +643,8 @@ func ShutdownEmulator(controllerInfo string, closeLauncher bool) error {
 }
 
 type mumuVMInfo struct {
+	Running   *bool  `json:"is_process_started"`
+	ErrorCode int    `json:"error_code"`
 	Index     any    `json:"index"`
 	ADBHostIP string `json:"adb_host_ip"`
 	ADBPort   any    `json:"adb_port"`
@@ -734,30 +674,45 @@ func queryVMList(ctx context.Context, cli string) (map[int]mumuVMInfo, error) {
 	return parseVMList(out)
 }
 
-// 官方地址优先；字段缺失时只接受 Controller 明确提供的编号。
-func shutdownIndex(infos map[int]mumuVMInfo, declared *int, port int) (int, error) {
+func localADBPort(address string) (int, error) {
+	raw, local := strings.CutPrefix(address, "127.0.0.1:")
+	port, err := strconv.Atoi(raw)
+	if !local || err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != raw {
+		return 0, fmt.Errorf("无效的本地 ADB 地址: %s", address)
+	}
+	return port, nil
+}
+
+// 活动实例必须有唯一匹配的官方地址；显式编号只能交叉核对，不能替代地址关机。
+func instanceIndex(infos map[int]mumuVMInfo, declared *int, port int, allowStopped bool) (int, error) {
 	index := -1
 	for i, vm := range infos {
-		if i >= 0 && fmt.Sprint(vm.Index) == strconv.Itoa(i) &&
-			(vm.ADBHostIP == "127.0.0.1" || vm.ADBHostIP == "0.0.0.0") && fmt.Sprint(vm.ADBPort) == strconv.Itoa(port) {
-			if index >= 0 || (declared != nil && *declared != i) {
-				return -1, errors.New("CLI 与 Controller 实例映射冲突")
-			}
-			index = i
+		if fmt.Sprint(vm.ADBPort) != strconv.Itoa(port) {
+			continue
 		}
+		if i < 0 || fmt.Sprint(vm.Index) != strconv.Itoa(i) || vm.ErrorCode != 0 ||
+			(vm.ADBHostIP != "127.0.0.1" && vm.ADBHostIP != "0.0.0.0") ||
+			(vm.Running != nil && !*vm.Running) || index >= 0 || (declared != nil && *declared != i) {
+			return -1, errors.New("MuMu 官方实例映射冲突")
+		}
+		index = i
 	}
 	if index >= 0 {
 		return index, nil
 	}
-	if declared != nil && *declared >= 0 {
-		if vm, ok := infos[*declared]; ok && fmt.Sprint(vm.Index) == strconv.Itoa(*declared) {
-			p, _ := strconv.Atoi(fmt.Sprint(vm.ADBPort))
-			if (p == 0 || p == port) && (vm.ADBHostIP == "" || vm.ADBHostIP == "127.0.0.1" || vm.ADBHostIP == "0.0.0.0") {
-				return *declared, nil
-			}
+	if allowStopped && declared == nil && len(infos) == 1 {
+		for i := range infos {
+			declared = &i
 		}
 	}
-	return -1, errors.New("无法确认 Controller 所属 MuMu 实例")
+	if allowStopped && declared != nil && *declared >= 0 {
+		vm := infos[*declared]
+		if fmt.Sprint(vm.Index) == strconv.Itoa(*declared) && vm.ErrorCode == 0 &&
+			vm.Running != nil && !*vm.Running && vm.ADBPort == nil && vm.ADBHostIP == "" {
+			return *declared, nil
+		}
+	}
+	return -1, errors.New("无法确认目标 MuMu 实例")
 }
 
 // 无 Headless 时无需 CIM；仍有进程时按实例识别并等待目标 PID 退出，避免重复重型轮询。
@@ -803,13 +758,18 @@ while ($true) {
 	}
 }
 
-func closeMuMuLauncher(ctx context.Context, cli string) error {
+func muMuInstallDir(cli string) string {
 	dir := filepath.Dir(cli)
-	root := dir
 	switch strings.ToLower(filepath.Base(dir)) {
 	case "nx_main", "shell", "emulatorshell":
-		root = filepath.Dir(dir)
+		return filepath.Dir(dir)
+	default:
+		return dir
 	}
+}
+
+func closeMuMuLauncher(ctx context.Context, cli string) error {
+	root := muMuInstallDir(cli)
 	script := `$ErrorActionPreference='Stop'; $root='` + strings.ReplaceAll(root, "'", "''") + `'; $names=@('` + strings.Join(knownExecutables, "','") + `');
 $dirs=@($root,(Join-Path $root 'nx_main'),(Join-Path $root 'shell'),(Join-Path $root 'EmulatorShell'))
 $processes=@(Get-Process)

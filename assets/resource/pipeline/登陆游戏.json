@@ -208,8 +208,12 @@
     },
     "登陆游戏": {
         "timeout": 50000,
+        "anchor": {
+            "唤起游戏后": "登陆_中继"
+        },
         "next": [
-            "登陆_中继"
+            "公共：唤起官服",
+            "公共：唤起台服"
         ],
         "$__mpe_code": {
             "position": {
@@ -223,6 +227,49 @@
             "position": {
                 "x": 6073,
                 "y": 216
+            }
+        }
+    },
+    "公共：唤起官服": {
+        "action": {
+            "type": "StartApp",
+            "param": {
+                "package": "com.papegames.nn4.cn/com.nikki.nn4lib.NN4PlayerActivity"
+            }
+        },
+        "next": [
+            "[Anchor]唤起游戏后"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 4486,
+                "y": 596
+            }
+        }
+    },
+    "公共：唤起台服": {
+        "enabled": false,
+        "action": {
+            "type": "Shell",
+            "param": {
+                "cmd": "for p in com.shining.nikki4.tw com.papegames.nn4.tw; do if pm path \"$p\" >/dev/null 2>&1; then exec am start -n \"$p/com.nikki.nn4lib.NN4PlayerActivity\"; fi; done; exit 1"
+            }
+        },
+        "next": [
+            "[Anchor]唤起游戏后"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 4486,
+                "y": 848
+            }
+        }
+    },
+    "$__mpe_anchor_唤起游戏后_登陆游戏": {
+        "$__mpe_code": {
+            "position": {
+                "x": 4900,
+                "y": 758
             }
         }
     }

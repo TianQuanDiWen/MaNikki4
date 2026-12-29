@@ -481,26 +481,35 @@
         },
         "ServerOption_TW": {
             "type": "switch",
-            "label": "台服客户端拉回",
-            "description": "台服环境下自动使用 shell 兼容拉回（同时支持官网版与 Google Play 版）",
+            "label": "台服分享后自动拉回",
+            "description": "台服登录始终启动台服。关闭此项仅停用分享后的强制拉回。",
             "cases": [
                 {
                     "name": "Yes",
                     "label": "开启",
                     "pipeline_override": {
-                        "分享_强制拉回游戏": {
-                            "action": {
-                                "type": "Shell",
-                                "param": {
-                                    "cmd": "am start -n com.shining.nikki4.tw/com.nikki.nn4lib.NN4PlayerActivity || am start -n com.papegames.nn4.tw/com.nikki.nn4lib.NN4PlayerActivity"
-                                }
-                            }
+                        "公共：唤起官服": {
+                            "enabled": false
+                        },
+                        "公共：唤起台服": {
+                            "enabled": true
                         }
                     }
                 },
                 {
                     "name": "No",
-                    "label": "关闭"
+                    "label": "关闭",
+                    "pipeline_override": {
+                        "公共：唤起官服": {
+                            "enabled": false
+                        },
+                        "公共：唤起台服": {
+                            "enabled": true
+                        },
+                        "分享_强制拉回游戏": {
+                            "enabled": false
+                        }
+                    }
                 }
             ],
             "default_case": "Yes"

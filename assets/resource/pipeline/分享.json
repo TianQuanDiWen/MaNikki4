@@ -59,17 +59,14 @@
         }
     },
     "分享_强制拉回游戏": {
-        "action": {
-            "type": "StartApp",
-            "param": {
-                "package": "com.papegames.nn4.cn"
-            }
+        "anchor": {
+            "唤起游戏后": "分享_拉回后检查"
         },
-        "post_wait_freezes": 1500,
         "next": [
-            "抽阁_分享退出",
-            "分享_结束"
+            "公共：唤起官服",
+            "公共：唤起台服"
         ],
+        "post_delay": 0,
         "$__mpe_code": {
             "position": {
                 "x": 8196,
@@ -526,6 +523,35 @@
             "position": {
                 "x": 8189,
                 "y": 213
+            }
+        }
+    },
+    "分享_拉回后检查": {
+        "post_wait_freezes": 1500,
+        "next": [
+            "抽阁_分享退出",
+            "分享_结束"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 8666,
+                "y": 56
+            }
+        }
+    },
+    "$__mpe_external_公共：唤起官服_分享": {
+        "$__mpe_code": {
+            "position": {
+                "x": 8666,
+                "y": -618
+            }
+        }
+    },
+    "$__mpe_external_公共：唤起台服_分享": {
+        "$__mpe_code": {
+            "position": {
+                "x": 8666,
+                "y": -332
             }
         }
     }
