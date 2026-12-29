@@ -772,7 +772,6 @@
             }
         },
         "inverse": true,
-        "post_wait_freezes": 500,
         "focus": {
             "Node.Recognition.Failed": "不落的帷幕次数不足"
         },
@@ -833,7 +832,6 @@
             }
         },
         "inverse": true,
-        "post_wait_freezes": 500,
         "focus": {
             "Node.Recognition.Failed": "印象航旅次数不足"
         },
@@ -906,7 +904,6 @@
             }
         },
         "inverse": true,
-        "post_wait_freezes": 500,
         "focus": {
             "Node.Recognition.Failed": "时光钟表铺次数不足"
         },
