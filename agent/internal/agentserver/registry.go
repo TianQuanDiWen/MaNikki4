@@ -86,6 +86,23 @@ func BuildRegistry(root string) (*Registry, error) {
 		return nil, fmt.Errorf("register MatchRowButton: %w", err)
 	}
 
+	// 清零 MaaFramework 当前任务中的节点命中次数，不维护额外计数状态。
+	if err := registry.AddAction("ClearHitCount", maa.CustomActionFunc(func(ctx *maa.Context, arg *maa.CustomActionArg) bool {
+		var param struct {
+			Node string `json:"node"`
+		}
+		if err := json.Unmarshal([]byte(arg.CustomActionParam), &param); err != nil || param.Node == "" {
+			return false
+		}
+		if err := ctx.ClearHitCount(param.Node); err != nil {
+			fmt.Printf("[Agent] 清零节点 %s 命中次数失败: %v\n", param.Node, err)
+			return false
+		}
+		return true
+	})); err != nil {
+		return nil, err
+	}
+
 	// 注册退出模拟器自定义动作
 	shutdownRunner := maa.CustomActionFunc(func(ctx *maa.Context, arg *maa.CustomActionArg) bool {
 		fmt.Println("[Agent] 收到退出模拟器指令，正在安全关闭...")

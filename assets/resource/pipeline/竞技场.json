@@ -3,17 +3,41 @@
         "$__mpe_code": {
             "prefix": "",
             "coordinateMode": "absolute-v1",
-            "lastSyncTime": 1793847823151,
+            "lastSyncTime": 1798682348118,
             "isModifiedExternally": false,
             "isDeleted": false,
             "filePath": "D:\\Projects\\Go\\MaNikki4\\assets\\resource\\pipeline\\竞技场.json",
             "savedViewport": {
-                "x": -2963,
-                "y": -96,
-                "zoom": 0.62
+                "x": -5209,
+                "y": -880,
+                "zoom": 0.72
             },
             "filename": "竞技场",
-            "version": "v2.1.0"
+            "version": "v2.3.0"
+        }
+    },
+    "$__mpe_anchor_竞技场更新战力_竞技场": {
+        "$__mpe_code": {
+            "position": {
+                "x": 8943,
+                "y": 2000
+            }
+        }
+    },
+    "$__mpe_anchor_竞技场选择对手_竞技场": {
+        "$__mpe_code": {
+            "position": {
+                "x": 9330,
+                "y": 1658
+            }
+        }
+    },
+    "$__mpe_anchor_竞技场重新搭配_竞技场": {
+        "$__mpe_code": {
+            "position": {
+                "x": 8943,
+                "y": 1910
+            }
         }
     },
     "$__mpe_external_公共：返回主菜单_竞技场": {
@@ -31,14 +55,19 @@
                     "x": 9405,
                     "y": -25
                 }
-            ]
+            ],
+            "used_by": {
+                "竞技场_排位未开放结束": 0,
+                "竞技场_结束": 2,
+                "竞技场_自愈": 1
+            }
         }
     },
     "$__mpe_group_竞技场搭配_竞技场": {
         "$__mpe_code": {
             "position": {
                 "x": 5698,
-                "y": -453
+                "y": -464
             },
             "color": "blue",
             "childrenLabels": [
@@ -48,12 +77,13 @@
                 "竞技场_推荐搭配下一步确定",
                 "竞技场_推荐搭配完成",
                 "竞技场_推荐搭配确认",
+                "竞技场_搭配结束",
                 "竞技场_搭配退出",
                 "竞技场_流沙转换",
-                "竞技场_赛季第一次进入"
+                "竞技场_重新搭配"
             ],
-            "width": 1490,
-            "height": 831
+            "width": 1728,
+            "height": 700
         }
     },
     "竞技场_体力不足": {
@@ -84,6 +114,33 @@
             }
         }
     },
+    "竞技场_刷新中继": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    147,
+                    1100,
+                    103,
+                    52
+                ],
+                "expected": [
+                    "换一批"
+                ]
+            }
+        },
+        "next": [
+            "竞技场_连续刷新检查",
+            "竞技场_重新搭配检查",
+            "竞技场_点击换一批"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 8161,
+                "y": 1733
+            }
+        }
+    },
     "竞技场_前往搭配": {
         "recognition": {
             "type": "OCR",
@@ -111,8 +168,8 @@
         ],
         "$__mpe_code": {
             "position": {
-                "x": 5746,
-                "y": -39
+                "x": 5745,
+                "y": -79
             }
         }
     },
@@ -167,6 +224,15 @@
                 "expected": [
                     "比拼记录"
                 ]
+            }
+        },
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "ClearHitCount",
+                "custom_action_param": {
+                    "node": "竞技场_连续刷新检查"
+                }
             }
         },
         "next": [
@@ -415,10 +481,13 @@
     },
     "竞技场_换一批结束": {
         "max_hit": 100,
+        "next": [
+            "[Anchor]竞技场选择对手"
+        ],
         "$__mpe_code": {
             "position": {
-                "x": 8563,
-                "y": 1848
+                "x": 8943,
+                "y": 1658
             }
         }
     },
@@ -432,8 +501,8 @@
         ],
         "$__mpe_code": {
             "position": {
-                "x": 8556,
-                "y": 1587
+                "x": 8936,
+                "y": 1397
             }
         }
     },
@@ -478,7 +547,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 6057,
-                "y": -376
+                "y": -388
             }
         }
     },
@@ -509,7 +578,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 6326,
-                "y": -172
+                "y": -212
             }
         }
     },
@@ -540,7 +609,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 6617,
-                "y": -373
+                "y": -388
             }
         }
     },
@@ -566,7 +635,7 @@
         "$__mpe_code": {
             "position": {
                 "x": 6626,
-                "y": 20
+                "y": -50
             }
         }
     },
@@ -589,13 +658,36 @@
             "type": "Click"
         },
         "post_wait_freezes": 2000,
+        "timeout": 60000,
         "next": [
             "竞技场_推荐搭配下一步"
         ],
         "$__mpe_code": {
             "position": {
                 "x": 6053,
-                "y": -26
+                "y": -51
+            }
+        }
+    },
+    "竞技场_搭配结束": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [
+                    26,
+                    1160,
+                    268,
+                    101
+                ],
+                "expected": [
+                    "比拼记录"
+                ]
+            }
+        },
+        "$__mpe_code": {
+            "position": {
+                "x": 7174,
+                "y": 33
             }
         }
     },
@@ -618,17 +710,14 @@
             "type": "Click"
         },
         "post_wait_freezes": 300,
-        "focus": {
-            "Node.Recognition.Succeeded": ""
-        },
         "next": [
             "[JumpBack]竞技场_流沙转换",
-            "竞技场_确认已在竞技场"
+            "竞技场_搭配结束"
         ],
         "$__mpe_code": {
             "position": {
-                "x": 6927,
-                "y": 11
+                "x": 6907,
+                "y": -218
             }
         }
     },
@@ -721,8 +810,8 @@
         "post_wait_freezes": 1200,
         "$__mpe_code": {
             "position": {
-                "x": 6912,
-                "y": -369
+                "x": 7174,
+                "y": -388
             }
         }
     },
@@ -781,8 +870,8 @@
         ],
         "$__mpe_code": {
             "position": {
-                "x": 8168,
-                "y": 1715
+                "x": 8556,
+                "y": 1553
             }
         }
     },
@@ -1001,12 +1090,32 @@
         },
         "$__mpe_code": {
             "position": {
-                "x": 5738,
-                "y": -377
+                "x": 5742,
+                "y": 249
+            }
+        }
+    },
+    "竞技场_连续刷新检查": {
+        "max_hit": 10,
+        "recognition": {
+            "type": "DirectHit"
+        },
+        "next": [
+            "竞技场_点击换一批"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 8554,
+                "y": 1247
             }
         }
     },
     "竞技场_选择对手": {
+        "anchor": {
+            "竞技场更新战力": "竞技场_记录自身战力",
+            "竞技场选择对手": "竞技场_选择对手",
+            "竞技场重新搭配": "竞技场_重新搭配"
+        },
         "next": [
             "竞技场_次数已用尽",
             "[JumpBack]竞技场_名次变化",
@@ -1014,12 +1123,66 @@
             "竞技场_挑战对手2",
             "竞技场_挑战对手3",
             "[JumpBack]竞技场_晋级弹窗",
-            "[JumpBack]竞技场_点击换一批"
+            "竞技场_刷新中继"
         ],
         "$__mpe_code": {
             "position": {
                 "x": 7776,
                 "y": 822
+            }
+        }
+    },
+    "竞技场_重新搭配": {
+        "max_hit": 1,
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": [
+                    "^我的搭配$"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click"
+        },
+        "post_wait_freezes": 200,
+        "focus": {
+            "Node.Action.Succeeded": "连续更换对手10次，尝试重新搭配"
+        },
+        "next": [
+            "竞技场_推荐搭配"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 5745,
+                "y": -388
+            }
+        }
+    },
+    "竞技场_重新搭配检查": {
+        "max_hit": 1,
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": [
+                    "^我的搭配$"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click"
+        },
+        "focus": {
+            "Node.Action.Succeeded": "连续10次找不到可挑战对手，尝试重新搭配"
+        },
+        "next": [
+            "[Anchor][JumpBack]竞技场重新搭配",
+            "[Anchor]竞技场更新战力"
+        ],
+        "$__mpe_code": {
+            "position": {
+                "x": 8549,
+                "y": 1871
             }
         }
     },
@@ -1043,7 +1206,7 @@
         },
         "post_wait_freezes": 200,
         "next": [
-            "竞技场_前往搭配",
+            "[JumpBack]竞技场_前往搭配",
             "[JumpBack]竞技场_赛季第一次进入",
             "[JumpBack]竞技场_结算界面",
             "竞技场_结算中",
