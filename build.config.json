@@ -11,7 +11,7 @@
     "dependencies": {
         "maaFramework": {
             "repository": "MaaXYZ/MaaFramework",
-            "release": "latest",
+            "release": "v6.1.0-rc.1",
             "assetPattern": "MAA-{platform}-{arch}*"
         },
         "mxu": {
