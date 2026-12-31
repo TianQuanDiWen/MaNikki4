@@ -185,7 +185,7 @@
                 "CloseLauncherOption"
             ],
             "description": "全部日常任务执行完毕后，安全退出 MuMu 模拟器",
-            "default_check": false
+            "default_check": true
         }
     ],
     "option": {
@@ -626,8 +626,8 @@
         },
         "YihaiJingyuOption": {
             "type": "switch",
-            "label": "境遇挑战（测试中）",
-            "description": "开启后在完成忆海心阶真我之境挑战后，额外自动进行心阶境遇关卡挑战；本功能处于测试中，默认关闭",
+            "label": "境遇挑战",
+            "description": "完成忆海心阶真我之境挑战后，自动进行心阶境遇关卡挑战",
             "cases": [
                 {
                     "name": "Yes",
@@ -653,7 +653,7 @@
                     }
                 }
             ],
-            "default_case": "No"
+            "default_case": "Yes"
         },
         "FashionTaskOption": {
             "type": "switch",
